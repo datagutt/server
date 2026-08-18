@@ -933,6 +933,13 @@ func (s *Server) handleConfigAppGet(w http.ResponseWriter, r *http.Request) {
 		schemaBytes = []byte("{}")
 	}
 
+	// Each OAuth2 field signs in through either a server-managed OAuth
+	// client or Connections, never both: OAuthFields draws the former and
+	// the annotated schema the latter.
+	oauthFields := s.oauthFieldViews(r.Context(), user, device, app, schemaBytes)
+	serverOwned := s.serverOAuthFieldIDs(r.Context(), user.Username, app, oauthSchemaFields(schemaBytes))
+	schemaBytes = s.annotateSchemaForUI(r.Context(), schemaBytes, user.Username, serverOwned)
+
 	deleteOnCancel := r.URL.Query().Get("delete_on_cancel") == "true"
 
 	var externalAppURL string
@@ -977,7 +984,7 @@ func (s *Server) handleConfigAppGet(w http.ResponseWriter, r *http.Request) {
 		App:                      app,
 		Schema:                   template.JS(schemaBytes),
 		AppConfig:                app.Config,
-		OAuthFields:              s.oauthFieldViews(r.Context(), user, device, app, schemaBytes),
+		OAuthFields:              oauthFields,
 		DeleteOnCancel:           deleteOnCancel,
 		ColorFilterOptions:       s.getColorFilterChoices(),
 		ShowFullAnimationOptions: s.getShowFullAnimationChoices(),
@@ -1314,6 +1321,7 @@ func (s *Server) handleSchemaHandler(w http.ResponseWriter, r *http.Request) {
 	// Parse Body
 	var payload struct {
 		Param  string         `json:"param"`
+		Source string         `json:"source"`
 		Config map[string]any `json:"config"`
 	}
 
@@ -1335,6 +1343,21 @@ func (s *Server) handleSchemaHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	defer func() { _ = src.Close() }()
 
+	// Schema handlers back generated/typeahead fields, and the canonical
+	// OAuth pattern is schema.Generated(source = <oauth2 field id>), whose
+	// handler expects the token as its parameter. Inject connection tokens
+	// into the config, and when the source names an oauth2 field (the
+	// browser sends no value for those) pass the injected token as param.
+	// Gating on the injected set means a client-supplied source can only
+	// select a token the same user could already read via config.
+	injected := s.injectConnectionTokens(r.Context(), payload.Config, device, app, src)
+	param := payload.Param
+	if param == "" && injected[payload.Source] {
+		if tok, ok := payload.Config[payload.Source].(string); ok {
+			param = tok
+		}
+	}
+
 	// Call Handler
 	handlerWidth, handlerHeight := device.Type.CanvasSize()
 	result, err := renderer.CallSchemaHandler(
@@ -1345,7 +1368,7 @@ func (s *Server) handleSchemaHandler(w http.ResponseWriter, r *http.Request) {
 		handlerWidth, handlerHeight,
 		device.Type.Supports2x(),
 		handler,
-		payload.Param,
+		param,
 		s.hostInfo(device))
 	if err != nil {
 		slog.Error("Schema handler failed", "handler", handler, "error", err)

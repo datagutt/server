@@ -123,6 +123,11 @@ func (s *Server) renderAppWithResult(ctx context.Context, device *data.Device, a
 		return content, nil, nil
 	}
 
+	// 3. Inject fresh access tokens for any third-party connections this
+	// app's schema declares (Strava etc.). No-op if the device has no
+	// owner, the app has no OAuth2 fields, or the user hasn't connected.
+	s.injectConnectionTokens(ctx, config, device, app, src)
+
 	return renderer.Render(
 		ctx,
 		src.Root,
