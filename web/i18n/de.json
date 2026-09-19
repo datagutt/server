@@ -293,12 +293,6 @@
   "Invalid custom brightness scale format. Use 6 comma-separated values (0-100).": {
     "other": "Ungültiges Format für die benutzerdefinierte Helligkeitsskala. Verwenden Sie 6 komma-getrennte Werte (0-100)."
   },
-  "Invalid night start time: {error}": {
-    "other": "Ungültige Nacht-Startzeit: {error}"
-  },
-  "Invalid night end time: {error}": {
-    "other": "Ungültige Nacht-Endzeit: {error}"
-  },
   "Invalid dim time: {error}": {
     "other": "Ungültige Dimm-Zeit: {error}"
   },
@@ -788,9 +782,6 @@
   "Scheduled Behavior": {
     "other": "Geplantes Verhalten"
   },
-  "Night mode switches the device into its nighttime state during the scheduled window. It can use a different brightness, color filter, and optional dedicated app.": {
-    "other": "Der Nachtmodus schaltet das Gerät während des geplanten Zeitfensters in den Nachtzustand. Er kann eine andere Helligkeit, Farbfilter und optionale dedizierte App verwenden."
-  },
   "Dim mode lowers brightness on its own schedule. Use it when you want the device to stay visible but less bright. An active quiet hours window takes precedence.": {
     "other": "Der Dimm-Modus senkt die Helligkeit nach einem eigenen Zeitplan. Verwenden Sie ihn, wenn das Gerät sichtbar, aber weniger hell bleiben soll. Ein aktives Ruhezeitfenster hat Vorrang."
   },
@@ -901,12 +892,6 @@
   },
   "Device Info and Controls": {
     "other": "Geräteinformationen und -steuerung"
-  },
-  "Night mode on": {
-    "other": "Nachtmodus an"
-  },
-  "Persists until the next scheduled night mode change.": {
-    "other": "Wird bis zur nächsten geplanten Änderung des Nachtmodus beibehalten."
   },
   "Account": {
     "other": "Konto"
@@ -1553,9 +1538,6 @@
   "App Cycle Time (Seconds)": {
     "other": "App-Zykluszeit (Sekunden)"
   },
-  "Apply custom filters to the image:\n          None: No transformation\n          Dimmed: Darkens image uniformly while preserving hue\n          Redshift: CCT-derived chromatic adaptation matrix ~3400K target\n          Warm: Adds a subtle warm, orange/yellow hue\n          Sunset: Emulates deep pink/orange of a setting sun\n          Sepia: Adds a warm, antique brown tone mimicking aged photographs\n          Vintage: Muted, brown/green nostalgic tones\n          Dusk: Fades brightness, adds reddish cast\n          Cool: Adds a cool, blue tint\n          Black & White: Converts image to perceptual grayscale using luminance weights\n          Ice: Pale desaturation with bluish cast\n          Moonlight: Dim blue-gray, night lighting effect\n          Neon: Boosts contrast, magenta-blue cyberpunk\n          Pastel: Softens tones, gentle highlight boost": {
-    "other": ""
-  },
   "Brightness Settings": {
     "other": "Helligkeitseinstellungen"
   },
@@ -1597,42 +1579,6 @@
   },
   "The interstitial app will display even if it is disabled in the regular rotation.": {
     "other": "Die Interstitial-App wird auch dann angezeigt, wenn sie in der regulären Rotation deaktiviert ist.Die Interstitial-App wird auch dann angezeigt, wenn sie in der regulären Rotation deaktiviert ist."
-  },
-  "Night Mode Settings": {
-    "other": "Nachtmodus Einstellungen"
-  },
-  "Enable Night Mode": {
-    "other": "Nachtmodus aktivieren"
-  },
-  "Night Mode Configuration": {
-    "other": "Nachtmodus Konfiguration"
-  },
-  "Night Mode Active": {
-    "other": "Nachtmodus aktiv"
-  },
-  "Night Mode": {
-    "other": "Nachtmodus"
-  },
-  "Night Start Time": {
-    "other": "Nachtmodus Startzeit"
-  },
-  "Night End Time": {
-    "other": "Nachtmodus Endzeit"
-  },
-  "Night Brightness": {
-    "other": "Nacht-Helligkeit"
-  },
-  "Night Mode App": {
-    "other": "Nachtmodus-App:"
-  },
-  "To prevent the night mode app from displaying during the day, set it to disabled on the app edit page.": {
-    "other": "Um zu verhindern, dass die Nachtmodus-App tagsüber angezeigt wird, setzen Sie sie auf der App-Bearbeitungsseite auf deaktiviert."
-  },
-  "Night Color Filter": {
-    "other": "Nacht-Farbfilter"
-  },
-  "Apply custom filters to the image during night mode.": {
-    "other": "Wendet benutzerdefinierte Filter auf das Bild während des Nachtmodus an."
   },
   "Dim Mode Settings": {
     "other": "Dimm-Modus-Einstellungen"
@@ -1676,9 +1622,6 @@
   "Not after": {
     "other": "Nicht nach"
   },
-  "Night End on Weekends": {
-    "other": "Nachtmodus Endzeit am Wochenende"
-  },
   "Dim End Time": {
     "other": "Dimm-Endzeit"
   },
@@ -1693,9 +1636,6 @@
   },
   "Set this device's location to use sunrise and sunset.": {
     "other": "Lege den Standort dieses Geräts fest, um Sonnenaufgang und Sonnenuntergang zu verwenden."
-  },
-  "Leave empty to disable dim mode. Dim mode ends at Night End Time (if set) or 6:00 AM by default.": {
-    "other": "Leer lassen, um den Dimm-Modus zu deaktivieren. Der Dimm-Modus endet standardmäßig zur Nacht-Endzeit (falls festgelegt) oder um 6:00 Uhr."
   },
   "Dim Brightness": {
     "other": "Dimm-Helligkeit"
@@ -1879,9 +1819,6 @@
   },
   "Ice: Pale desaturation with bluish cast": {
     "other": "Eis: Blasse Entsättigung mit bläulichem Stich"
-  },
-  "Moonlight: Dim blue-gray, night lighting effect": {
-    "other": "Mondlicht: Gedämpftes Blau-Grau, Nachtbeleuchtungseffekt"
   },
   "Neon: Boosts contrast, magenta-blue cyberpunk": {
     "other": "Neon: Erhöht den Kontrast, Magenta-Blau Cyberpunk"
@@ -2333,23 +2270,11 @@
   "Mute all sounds": {
     "other": "Alle Töne stummschalten"
   },
-  "Mute in Night Mode": {
-    "other": "Im Nachtmodus stummschalten"
-  },
-  "Disable all sound notifications during night mode.": {
-    "other": "Alle Ton-Benachrichtigungen im Nachtmodus deaktivieren."
-  },
   "Speaker Volume": {
     "other": "Lautsprecher-Lautstärke"
   },
   "Volume": {
     "other": "Lautstärke"
-  },
-  "Night Mode Volume": {
-    "other": "Nachtmodus-Lautstärke"
-  },
-  "Set playback volume during night mode (0–100%).": {
-    "other": "Wiedergabelautstärke im Nachtmodus festlegen (0–100%)."
   },
   "Dim Mode Volume": {
     "other": "Dimmmodus-Lautstärke"
@@ -2773,5 +2698,86 @@
   },
   "Create Device": {
     "other": "Gerät anlegen"
+  },
+  "Quiet Hours": {
+    "other": "Ruhezeiten"
+  },
+  "Quiet Hours Active": {
+    "other": "Ruhezeiten aktiv"
+  },
+  "Quiet": {
+    "other": "Ruhe"
+  },
+  "Quiet hours on": {
+    "other": "Ruhezeiten an"
+  },
+  "Persists until the next scheduled quiet hours change.": {
+    "other": "Wird bis zur nächsten geplanten Änderung der Ruhezeiten beibehalten."
+  },
+  "Quiet hours change what the device shows during scheduled windows. Each window can turn the display off, dim the brightness, or switch to a dedicated app on the days you choose. Up to four windows are supported.": {
+    "other": "Ruhezeiten ändern, was das Gerät in geplanten Zeitfenstern anzeigt. Jedes Fenster kann an den gewählten Tagen die Anzeige ausschalten, die Helligkeit reduzieren oder zu einer bestimmten App wechseln. Es werden bis zu vier Fenster unterstützt."
+  },
+  "Window": {
+    "other": "Fenster"
+  },
+  "Enable Window": {
+    "other": "Fenster aktivieren"
+  },
+  "An end time earlier than the start time wraps past midnight.": {
+    "other": "Eine Endzeit vor der Startzeit reicht über Mitternacht hinaus."
+  },
+  "Days": {
+    "other": "Tage"
+  },
+  "Sun": {
+    "other": "So"
+  },
+  "Mon": {
+    "other": "Mo"
+  },
+  "Tue": {
+    "other": "Di"
+  },
+  "Wed": {
+    "other": "Mi"
+  },
+  "Thu": {
+    "other": "Do"
+  },
+  "Fri": {
+    "other": "Fr"
+  },
+  "Sat": {
+    "other": "Sa"
+  },
+  "Mode": {
+    "other": "Modus"
+  },
+  "Turn display off": {
+    "other": "Anzeige ausschalten"
+  },
+  "Dim brightness": {
+    "other": "Helligkeit reduzieren"
+  },
+  "Show a specific app": {
+    "other": "Bestimmte App anzeigen"
+  },
+  "App": {
+    "other": "App"
+  },
+  "To keep this app hidden outside the quiet window, disable it in the regular rotation on its app edit page.": {
+    "other": "Um diese App außerhalb des Ruhezeitfensters auszublenden, deaktivieren Sie sie auf ihrer App-Bearbeitungsseite in der regulären Rotation."
+  },
+  "Dim mode on": {
+    "other": "Dimm-Modus an"
+  },
+  "Persists until the next scheduled dim mode change.": {
+    "other": "Wird bis zur nächsten geplanten Änderung des Dimm-Modus beibehalten."
+  },
+  "Set playback volume during this window (0–100%).": {
+    "other": "Wiedergabelautstärke in diesem Zeitfenster festlegen (0–100%)."
+  },
+  "Disable all sound notifications during this window.": {
+    "other": "Alle Ton-Benachrichtigungen in diesem Zeitfenster deaktivieren."
   }
 }

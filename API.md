@@ -146,11 +146,11 @@ Update device settings. All fields are optional.
 | `volume` | Optional sound volume (0 to 100) during the window; without it the device volume applies |
 | `color_filter` | Optional color filter during the window, overriding app filters |
 
-The first enabled window that covers the current time applies. `quietActive: false` suspends quiet hours until the next window starts or ends, and `quietActive: true` ends that suspension. It is rejected when no window is enabled. The device payload returns `active`, the windows, `overrideUntil` while such an override lasts, and `nextChangeAt`.
+The first enabled window that covers the current time applies. `quietActive: false` suspends quiet hours until the next window starts or ends. `quietActive: true` keeps the schedule in effect and only changes the reported `active` flag; it does not start a window early. Both are rejected when no window is enabled. The device payload returns `active`, the windows, `overrideUntil` while such an override lasts, and `nextChangeAt`. Changing the windows clears the override.
 
 #### Dim mode schedule
 
-`dimModeSchedule` sets dim mode's start, end and weekend end to sunrise or sunset as well as a fixed time. Each boundary is optional; an unset start uses `dimModeStartTime` and an unset end is 06:00. The schedule replaces the previous one. Setting `dimModeStartTime` replaces a sunrise or sunset start with that time. An active quiet hours window takes precedence over dim mode.
+`dimModeSchedule` sets dim mode's start, end and weekend end to sunrise or sunset as well as a fixed time. Each boundary is optional; an unset start uses `dimModeStartTime` and an unset end is 06:00. The schedule replaces the previous one. Setting `dimModeStartTime` replaces a sunrise or sunset start with that time. An active quiet hours window takes precedence over dim mode. `dimModeActive` forces dim mode on or off until its next scheduled change, and changing dim mode's settings clears that override.
 
 | Field | Meaning |
 |---|---|

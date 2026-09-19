@@ -449,7 +449,7 @@ button.action.w3-button.w3-red {
   font-weight: normal;
 }
 
-.night-mode-badge,
+.quiet-hours-badge,
 .dim-mode-badge,
 .muted-badge {
   font-size: 0.5em;
@@ -461,7 +461,7 @@ button.action.w3-button.w3-red {
   font-weight: normal;
 }
 
-.night-mode-badge {
+.quiet-hours-badge {
   background-color: color-mix(in srgb, var(--surface-bg) 86%, #5a69c8 14%);
 }
 
@@ -487,7 +487,7 @@ button.action.w3-button.w3-red {
 /* Keep each badge in one piece: when the heading runs out of room, the whole
    badge moves to the next line instead of breaking across two. */
 .pinned-badge,
-.night-mode-badge,
+.quiet-hours-badge,
 .dim-mode-badge,
 .muted-badge {
   display: inline-block;
