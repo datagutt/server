@@ -1,0 +1,20 @@
+internal/server/handlers_device_flow.go
+  h_10d2e54b37dca7 207
+internal/server/handlers_device_flow_test.go
+  h_10d2e54b37dca7 9,363
+web/templates/manager/connections.html
+  h_10d2e54b37dca7 5-7,19,31-33,37,39,60
+web/templates/manager/deviceconnect.html
+  h_10d2e54b37dca7 5-7,11,16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3efbe90469bb7eafb31dde9f379337d7392b00f2",
+  "prompts": {},
+  "humans": {
+    "h_10d2e54b37dca7": {
+      "author": "Thomas Lekanger <mail@datagutt.no>"
+    }
+  }
+}
