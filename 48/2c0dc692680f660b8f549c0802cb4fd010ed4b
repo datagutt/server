@@ -1,0 +1,77 @@
+cmd/server/serve/night_mode_migration_test.go
+  s_5c7ebdf5cb426f::t_9ddb8cfe40d4b0 1-159
+internal/data/models.go
+  s_5c7ebdf5cb426f::t_6a2e61c8889d62 7,483-587,851-873,892-893,901-904,1096-1155,1158,1161-1166,1169,1172-1184,1186-1207,1214,1221,1231-1233,1235-1236,1238,1241-1243,1246-1247,1254,1263-1270,1283-1284,1286-1297,1299,1443,1448-1449,1452,1474,1476-1478,1480
+internal/data/models_test.go
+  s_5c7ebdf5cb426f::t_b4ce3827711474 11-27,29-35,37-39,42-70,72-84,86-90,93-104,106-113,115-125,195-196,199-203,205,207
+internal/data/schedule.go
+  s_5c7ebdf5cb426f::t_e7cc861f4d06d1 15,30,51-52,85-87,100-101,103-104,106-108,113,120-121,123-124,126,254-255,268,273-274,278-280,285-286,288,292-293,303-305,312,446,456,555-556,588-589,605,614,667,678,680-681,727-728
+internal/data/schedule_acceptance_test.go
+  s_5c7ebdf5cb426f::t_dc77fd07798368 38-41,44-45,48-53,56-57,59-63,73
+internal/data/schedule_legacy_test.go
+  s_5c7ebdf5cb426f::t_4333a8ae378908 12-19,25-26,30,34,64,118,122-125,127
+internal/data/schedule_test.go
+  s_5c7ebdf5cb426f::t_5fecfac9eabbf2 148,150,153,155,172,174-175,178-180,196-197,201,204,216,222,226,228,246
+internal/legacy/converter.go
+  s_5c7ebdf5cb426f::t_fa1689a5b71b08 126-128,257-309
+internal/server/funcmap.go
+  s_5c7ebdf5cb426f::t_29e16ec97b3351 49-50,54-68
+internal/server/handlers_api.go
+  s_5c7ebdf5cb426f::t_b3e71d89619b14 32-47,52-66,69-74,91-92,101,208-211,229-233,798,966,996,1002-1004,1007,1023-1025,1037,1057-1059,1061-1062,1101-1118
+internal/server/handlers_api_test.go
+  s_5c7ebdf5cb426f::t_caf4ba9f7e4df7 794,844,1131,1138-1144,1148,1158-1159,1163-1165,1208-1210,1212-1213,1226-1227,1232-1233,1243,1246-1250,1253-1256,1268-1270,1278-1280,1285-1286,2198-2229
+internal/server/handlers_device.go
+  s_5c7ebdf5cb426f::t_51c62f5974b55e 345-346,396,523,525-526,528,531-534,566,640,645,682-692,800-801,851-853,1096-1097,1121-1124,1140-1141,1143-1144,1215-1216,1428-1617
+internal/server/handlers_device_api.go
+  s_5c7ebdf5cb426f::t_bdb17b47ca8d6e 141-145
+internal/server/handlers_device_import_test.go
+  s_5c7ebdf5cb426f::t_a3d20050f648db 48,55-60,68,76,86
+internal/server/handlers_device_schedule_test.go
+  s_5c7ebdf5cb426f::t_f7e37eb4221805 44,52,61,64,66,83
+internal/server/handlers_device_test.go
+  s_5c7ebdf5cb426f::t_5d14078dda99fa 127-133,155-161,353,359-368,375,383,390-393
+internal/server/helpers.go
+  s_5c7ebdf5cb426f::t_3c9ee59e8b15d6 81-98,194
+internal/server/mode_render.go
+  s_5c7ebdf5cb426f::t_813d69fe5dcfa6 14,16,21-22,24-25,27-28
+internal/server/mode_render_test.go
+  s_5c7ebdf5cb426f::t_8c1b0d21d86163 25-28,45,65-68
+internal/server/render_utils.go
+  s_5c7ebdf5cb426f::t_87e8f5a1f3fd2d 687,729-730
+internal/server/render_utils_test.go
+  s_5c7ebdf5cb426f::t_33388dc49d32e4 43,45,53,55-58,116-117,120-122,127-134
+internal/server/rotation_test.go
+  s_5c7ebdf5cb426f::t_c7b52adaf91850 17-42,52,54-56,75,79,85,120,130-131,133-135,177,189,191-195,213,231,237,240-241,244,247
+internal/server/schedule_form.go
+  s_5c7ebdf5cb426f::t_ad66945c08005d 11-14,68-71
+internal/server/sounds_test.go
+  s_5c7ebdf5cb426f::t_955a5eff9923be 744,746-749,752-753,799-800,803,805-809,811,817-826,854-856
+internal/server/websockets_test.go
+  s_5c7ebdf5cb426f::t_b0c91e9fa9e073 84-88,97-99
+web/i18n/de.json
+  s_5c7ebdf5cb426f::t_aa30febf799e22 794-795,1688-1689,1958-1959
+web/i18n/en.json
+  s_5c7ebdf5cb426f::t_c57a8c68354284 794-795,1691-1692,1964-1965
+web/templates/manager/update.html
+  s_5c7ebdf5cb426f::t_797c54f0f60e6a 84-91,94-99,473,475,477-479,482,486-488,493,496-500,505,508-553,558,561-568,571-574,576-578,580,582,585,587,590-595,599,605,608-609,611,613,620,623,628-629,633,635,637,642,646-648,651,656,661,690-691,699
+web/templates/partials/schedule_trigger.html
+  s_5c7ebdf5cb426f::t_deb6c50110d0dc 2
+cmd/server/serve/night_mode_migration.go
+  s_5c7ebdf5cb426f::t_a26b6280b36320 1-235
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "482c0dc692680f660b8f549c0802cb4fd010ed4b",
+  "prompts": {},
+  "sessions": {
+    "s_5c7ebdf5cb426f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "23cf5336-d57e-4618-84e8-02e2133ba580",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Thomas Lekanger <mail@datagutt.no>"
+    }
+  }
+}
