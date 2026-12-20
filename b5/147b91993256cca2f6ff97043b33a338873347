@@ -1,0 +1,14 @@
+docs/oauth-connections.md
+  h_10d2e54b37dca7 127-133,272-275,277-283,288-307
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b5147b91993256cca2f6ff97043b33a338873347",
+  "prompts": {},
+  "humans": {
+    "h_10d2e54b37dca7": {
+      "author": "Thomas Lekanger <mail@datagutt.no>"
+    }
+  }
+}
