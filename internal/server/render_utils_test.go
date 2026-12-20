@@ -40,12 +40,9 @@ func TestGetEffectiveFilters_ModeFiltersOverrideApp(t *testing.T) {
 			expected: []string{"dimmed"},
 		},
 		{
-			name: "night mode filter overrides app filter",
+			name: "quiet window filter overrides app filter",
 			device: data.Device{
-				NightModeEnabled: true,
-				NightStart:       "00:00",
-				NightEnd:         "23:59",
-				NightColorFilter: &redshift,
+				QuietHours: quietHoursWithFilter(&redshift),
 			},
 			app: &data.App{
 				ColorFilter: &warm,
@@ -53,15 +50,12 @@ func TestGetEffectiveFilters_ModeFiltersOverrideApp(t *testing.T) {
 			expected: []string{"redshift"},
 		},
 		{
-			name: "night mode filter takes precedence over dim mode filter",
+			name: "quiet window filter takes precedence over dim mode filter",
 			device: data.Device{
-				NightModeEnabled: true,
-				NightStart:       "00:00",
-				NightEnd:         "23:59",
-				NightColorFilter: &redshift,
-				DimModeEnabled:   true,
-				DimTime:          new("00:00"),
-				DimColorFilter:   &dimmed,
+				QuietHours:     quietHoursWithFilter(&redshift),
+				DimModeEnabled: true,
+				DimTime:        new("00:00"),
+				DimColorFilter: &dimmed,
 			},
 			app: &data.App{
 				ColorFilter: &warm,
@@ -119,18 +113,23 @@ func TestGetEffectiveFilters_ModeOverride(t *testing.T) {
 	warm := data.ColorFilterWarm
 	dimmed := data.ColorFilterDimmed
 
-	active := true
+	// An override of false suppresses the window, and its filter with it.
+	inactive := false
 	until := time.Now().Add(time.Hour)
 	device := data.Device{
-		NightModeEnabled:       true,
-		NightStart:             "22:00",
-		NightEnd:               "06:00",
-		NightColorFilter:       &dimmed,
-		NightModeOverride:      &active,
-		NightModeOverrideUntil: &until,
+		QuietHours:         quietHoursWithFilter(&dimmed),
+		QuietOverride:      &inactive,
+		QuietOverrideUntil: &until,
 	}
 	app := &data.App{ColorFilter: &warm}
 
 	filters := s.getEffectiveFilters(&device, app)
-	assert.Equal(t, []string{"dimmed"}, filters)
+	assert.Equal(t, []string{"warm"}, filters)
+}
+
+func quietHoursWithFilter(filter *data.ColorFilter) data.QuietHoursConfig {
+	w := activeQuietWindow(data.QuietModeDim)
+	w.Brightness = 20
+	w.ColorFilter = filter
+	return data.QuietHoursConfig{Windows: []data.QuietWindow{w}}
 }

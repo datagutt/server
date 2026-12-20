@@ -106,7 +106,6 @@ func TestDimAtSunsetWithOffset(t *testing.T) {
 	device := deviceAt(boston)
 	device.DimModeEnabled = true
 	device.DimSchedule.Start = &ScheduleTrigger{Kind: TriggerSunset, Offset: 30}
-	device.NightEnd = "06:00"
 
 	sunset, _ := sunEventFor(TriggerSunset, boston.lat, boston.lng, utcDay(2026, time.June, 21), loc)
 	start := sunset.Add(30 * time.Minute)
@@ -146,13 +145,14 @@ func TestSunTriggerWithoutCoordinates(t *testing.T) {
 	assert.Nil(t, device.GetDimModeNextChangeAt(at))
 }
 
-func TestDimEndIndependentOfNight(t *testing.T) {
+func TestDimEnd(t *testing.T) {
 	dimTime := "19:00"
-	device := Device{NightModeEnabled: true, NightStart: "22:00", NightEnd: "06:00", DimModeEnabled: true, DimTime: &dimTime}
+	device := Device{DimModeEnabled: true, DimTime: &dimTime}
 	early := time.Date(2026, time.April, 25, 5, 0, 0, 0, time.UTC)
 
-	// By default dim mode ends when night mode ends, as it always has.
+	// Without an end of its own, dim mode runs until 06:00.
 	assert.True(t, device.GetScheduledDimModeIsActiveAt(early))
+	assert.False(t, device.GetScheduledDimModeIsActiveAt(time.Date(2026, time.April, 25, 6, 1, 0, 0, time.UTC)))
 
 	device.DimSchedule.End = fixed("23:00")
 	assert.True(t, device.GetScheduledDimModeIsActiveAt(time.Date(2026, time.April, 24, 22, 59, 0, 0, time.UTC)))
@@ -169,19 +169,15 @@ func TestDimEndIndependentOfNight(t *testing.T) {
 
 func TestWeekendEnd(t *testing.T) {
 	loc := mustLoad(t, boston.tz)
+	dimTime := "22:00"
 	device := Device{
-		NightModeEnabled: true, NightStart: "22:00", NightEnd: "06:00",
-		NightSchedule: ModeSchedule{WeekendEnd: fixed("08:00")},
+		DimModeEnabled: true, DimTime: &dimTime,
+		DimSchedule: ModeSchedule{WeekendEnd: fixed("08:00")},
 	}
 	// 2026-10-23 is a Friday.
-	assert.True(t, device.GetScheduledNightModeIsActiveAt(time.Date(2026, time.October, 24, 7, 0, 0, 0, loc)), "Saturday morning")
-	assert.True(t, device.GetScheduledNightModeIsActiveAt(time.Date(2026, time.October, 25, 7, 0, 0, 0, loc)), "Sunday morning")
-	assert.False(t, device.GetScheduledNightModeIsActiveAt(time.Date(2026, time.October, 26, 7, 0, 0, 0, loc)), "Monday morning")
-
-	// Dim mode that ends with night mode follows its weekend end too.
-	dimTime := "20:00"
-	device.DimModeEnabled, device.DimTime = true, &dimTime
-	assert.True(t, device.GetScheduledDimModeIsActiveAt(time.Date(2026, time.October, 24, 7, 0, 0, 0, loc)))
+	assert.True(t, device.GetScheduledDimModeIsActiveAt(time.Date(2026, time.October, 24, 7, 0, 0, 0, loc)), "Saturday morning")
+	assert.True(t, device.GetScheduledDimModeIsActiveAt(time.Date(2026, time.October, 25, 7, 0, 0, 0, loc)), "Sunday morning")
+	assert.False(t, device.GetScheduledDimModeIsActiveAt(time.Date(2026, time.October, 26, 7, 0, 0, 0, loc)), "Monday morning")
 }
 
 // "Dim from sunset to 22:00" in Helsinki: in midsummer the sun sets after
@@ -197,14 +193,15 @@ func TestSunsetPastFixedEndSkipsTheDay(t *testing.T) {
 
 func TestScheduleAcrossDST(t *testing.T) {
 	loc := mustLoad(t, boston.tz)
-	device := Device{NightModeEnabled: true, NightStart: "22:00", NightEnd: "06:00"}
+	dimTime := "22:00"
+	device := Device{DimModeEnabled: true, DimTime: &dimTime, DimSchedule: ModeSchedule{End: fixed("06:00")}}
 
 	// Spring forward on 2026-03-08 and fall back on 2026-11-01: the night is
 	// an hour shorter or longer, not shifted.
-	next := device.GetNightModeNextChangeAt(time.Date(2026, time.March, 7, 23, 0, 0, 0, loc))
+	next := device.GetDimModeNextChangeAt(time.Date(2026, time.March, 7, 23, 0, 0, 0, loc))
 	require.NotNil(t, next)
 	assert.Equal(t, time.Date(2026, time.March, 8, 6, 0, 0, 0, loc), *next)
-	next = device.GetNightModeNextChangeAt(time.Date(2026, time.October, 31, 23, 0, 0, 0, loc))
+	next = device.GetDimModeNextChangeAt(time.Date(2026, time.October, 31, 23, 0, 0, 0, loc))
 	require.NotNil(t, next)
 	assert.Equal(t, 8*time.Hour, next.Sub(time.Date(2026, time.October, 31, 23, 0, 0, 0, loc)))
 }
@@ -216,20 +213,19 @@ func TestScheduleTriggerValidate(t *testing.T) {
 		{Kind: TriggerSunset, NotBefore: "22:00", NotAfter: "00:30"}, // the same night
 	}
 	for _, trigger := range valid {
-		assert.NoError(t, trigger.Validate(false), "%+v", trigger)
+		assert.NoError(t, trigger.Validate(), "%+v", trigger)
 	}
 	invalid := []ScheduleTrigger{
 		{Kind: TriggerTime, Time: "25:00"},
 		{Kind: TriggerSunset, Offset: MaxTriggerOffsetMinutes + 1},
 		{Kind: TriggerSunset, NotBefore: "21:00", NotAfter: "17:00"},
-		{Kind: TriggerNightEnd},
+		{Kind: "night_end"},
 		{Kind: "moonrise"},
 	}
 	for _, trigger := range invalid {
-		assert.Error(t, trigger.Validate(false), "%+v", trigger)
+		assert.Error(t, trigger.Validate(), "%+v", trigger)
 	}
-	assert.NoError(t, ScheduleTrigger{Kind: TriggerNightEnd}.Validate(true))
-	assert.ErrorContains(t, ModeSchedule{End: trig(TriggerNightEnd)}.Validate(false), "end:")
+	assert.ErrorContains(t, ModeSchedule{End: &ScheduleTrigger{Kind: "night_end"}}.Validate(), "end:")
 }
 
 func TestModeSchedulePersists(t *testing.T) {
@@ -247,12 +243,10 @@ func TestModeSchedulePersists(t *testing.T) {
 
 	device := Device{
 		ID: "sunset01", APIKey: "key-sunset",
-		DimSchedule:   ModeSchedule{Start: &ScheduleTrigger{Kind: TriggerSunset, Offset: 20}, End: trig(TriggerSunrise)},
-		NightSchedule: ModeSchedule{WeekendEnd: fixed("08:30")},
+		DimSchedule: ModeSchedule{Start: &ScheduleTrigger{Kind: TriggerSunset, Offset: 20}, End: trig(TriggerSunrise), WeekendEnd: fixed("08:30")},
 	}
 	require.NoError(t, db.Create(&device).Error)
 	var reloaded Device
 	require.NoError(t, db.First(&reloaded, "id = ?", device.ID).Error)
 	assert.Equal(t, device.DimSchedule, reloaded.DimSchedule)
-	assert.Equal(t, device.NightSchedule, reloaded.NightSchedule)
 }

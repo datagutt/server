@@ -124,8 +124,13 @@ func TestHandleUpdateDevicePost_VolumeModes(t *testing.T) {
 	form.Add("device_type", "tidbyt_gen2")
 	form.Add("brightness", "5")
 	form.Add("default_interval", "10")
-	form.Add("night_mode_enabled", "on")
-	form.Add("night_mode_volume", "45")
+	form.Add("qh_enabled_0", "on")
+	form.Add("qh_start_0", "22:00")
+	form.Add("qh_end_0", "06:00")
+	form.Add("qh_mode_0", "dim")
+	form.Add("qh_volume_0", "45")
+	form.Add("qh_mute_0", "on")
+	form.Add("qh_color_filter_0", "moonlight")
 	form.Add("dim_mode_enabled", "on")
 	form.Add("dim_mode_mute", "on")
 	form.Add("dim_mode_volume", "20")
@@ -147,8 +152,13 @@ func TestHandleUpdateDevicePost_VolumeModes(t *testing.T) {
 	err := s.DB.First(&updatedDevice, "id = ?", "testdevice-vol").Error
 	require.NoError(t, err)
 
-	require.NotNil(t, updatedDevice.NightModeVolume)
-	assert.Equal(t, 45, *updatedDevice.NightModeVolume)
+	require.Len(t, updatedDevice.QuietHours.Windows, 1)
+	window := updatedDevice.QuietHours.Windows[0]
+	require.NotNil(t, window.Volume)
+	assert.Equal(t, 45, *window.Volume)
+	assert.True(t, window.Mute)
+	require.NotNil(t, window.ColorFilter)
+	assert.Equal(t, data.ColorFilter("moonlight"), *window.ColorFilter)
 	assert.True(t, updatedDevice.DimModeMute)
 	require.NotNil(t, updatedDevice.DimModeVolume)
 	assert.Equal(t, 20, *updatedDevice.DimModeVolume)
@@ -340,25 +350,29 @@ func TestHandleUpdateInterval_Invalid(t *testing.T) {
 	}
 }
 
-func TestHandleSetNightModeOverride(t *testing.T) {
+func TestHandleSetQuietOverride(t *testing.T) {
 	s := newTestServer(t)
 
 	user := data.User{Username: "testuser"}
 	s.DB.Create(&user)
 	device := data.Device{
-		ID:               "testdevice",
-		Username:         "testuser",
-		Name:             "Test Device",
-		NightModeEnabled: true,
-		NightStart:       "22:00",
-		NightEnd:         "06:00",
+		ID:       "testdevice",
+		Username: "testuser",
+		Name:     "Test Device",
+		QuietHours: data.QuietHoursConfig{Windows: []data.QuietWindow{{
+			Enabled:   true,
+			StartHour: 22,
+			EndHour:   6,
+			Days:      0x7F,
+			Mode:      data.QuietModeDim,
+		}}},
 	}
 	s.DB.Create(&device)
 
 	form := url.Values{}
 	form.Add("active", "true")
 
-	req, _ := http.NewRequest(http.MethodPost, "/devices/testdevice/set_night_mode_override", strings.NewReader(form.Encode()))
+	req, _ := http.NewRequest(http.MethodPost, "/devices/testdevice/set_quiet_override", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
 	ctx := context.WithValue(req.Context(), userContextKey, &user)
@@ -366,17 +380,17 @@ func TestHandleSetNightModeOverride(t *testing.T) {
 	req = req.WithContext(ctx)
 
 	rr := httptest.NewRecorder()
-	handler := http.HandlerFunc(s.handleSetNightModeOverride)
+	handler := http.HandlerFunc(s.handleSetQuietOverride)
 	handler.ServeHTTP(rr, req)
 
 	assert.Equal(t, http.StatusOK, rr.Code)
 
 	var updatedDevice data.Device
 	require.NoError(t, s.DB.First(&updatedDevice, "id = ?", "testdevice").Error)
-	require.NotNil(t, updatedDevice.NightModeOverride)
-	require.NotNil(t, updatedDevice.NightModeOverrideUntil)
-	assert.True(t, *updatedDevice.NightModeOverride)
-	assert.True(t, updatedDevice.NightModeOverrideUntil.After(time.Now().Add(-time.Minute)))
+	require.NotNil(t, updatedDevice.QuietOverride)
+	require.NotNil(t, updatedDevice.QuietOverrideUntil)
+	assert.True(t, *updatedDevice.QuietOverride)
+	assert.True(t, updatedDevice.QuietOverrideUntil.After(time.Now().Add(-time.Minute)))
 }
 
 func TestHandleSetDimModeOverride(t *testing.T) {

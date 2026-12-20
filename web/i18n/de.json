@@ -791,8 +791,8 @@
   "Night mode switches the device into its nighttime state during the scheduled window. It can use a different brightness, color filter, and optional dedicated app.": {
     "other": "Der Nachtmodus schaltet das Gerät während des geplanten Zeitfensters in den Nachtzustand. Er kann eine andere Helligkeit, Farbfilter und optionale dedizierte App verwenden."
   },
-  "Dim mode lowers brightness before or after the full night mode window. Use it when you want the device to stay visible but less bright.": {
-    "other": "Dim-Modus senkt die Helligkeit vor oder nach dem vollen Nachtmodus-Fenster. Verwenden Sie ihn, wenn Sie möchten, dass das Gerät sichtbar, aber heller ist."
+  "Dim mode lowers brightness on its own schedule. Use it when you want the device to stay visible but less bright. An active quiet hours window takes precedence.": {
+    "other": "Der Dimm-Modus senkt die Helligkeit nach einem eigenen Zeitplan. Verwenden Sie ihn, wenn das Gerät sichtbar, aber weniger hell bleiben soll. Ein aktives Ruhezeitfenster hat Vorrang."
   },
   "Enable Dim Mode": {
     "other": "Dim-Modus aktivieren"
@@ -1661,9 +1661,6 @@
   "Today's sunset": {
     "other": "Heutiger Sonnenuntergang"
   },
-  "When night mode ends": {
-    "other": "Wenn der Nachtmodus endet"
-  },
   "Same as weekdays": {
     "other": "Wie an Wochentagen"
   },
@@ -1688,8 +1685,8 @@
   "Dim End on Weekends": {
     "other": "Dimm-Endzeit am Wochenende"
   },
-  "By default dim mode ends when night mode ends.": {
-    "other": "Standardmäßig endet der Dimm-Modus, wenn der Nachtmodus endet."
+  "By default dim mode ends at 06:00.": {
+    "other": "Standardmäßig endet der Dimm-Modus um 06:00."
   },
   "Weekend ends apply on Saturday and Sunday mornings.": {
     "other": "Die Wochenend-Endzeit gilt am Samstag- und Sonntagmorgen."
@@ -1958,8 +1955,8 @@
   "Invalid JSON file": {
     "other": "Ungültige JSON-Datei"
   },
-  "Invalid night or dim mode schedule in file": {
-    "other": "Ungültiger Nacht- oder Dimm-Modus-Zeitplan in der Datei"
+  "Invalid quiet hours or dim mode schedule in file": {
+    "other": "Ungültige Ruhezeiten oder ungültiger Dimm-Modus-Zeitplan in der Datei"
   },
   "Import failed. See server logs for details.": {
     "other": "Import fehlgeschlagen. Details in den Server-Logs."

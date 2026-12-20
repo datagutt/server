@@ -22,13 +22,10 @@ func TestInvalidateDeviceAppRendersIfModeChanged(t *testing.T) {
 	warm := data.ColorFilterWarm
 	dimmed := data.ColorFilterDimmed
 	device := data.Device{
-		ID:               "moderender",
-		Username:         "testuser",
-		Name:             "Mode Render",
-		NightModeEnabled: true,
-		NightStart:       "00:00",
-		NightEnd:         "23:59",
-		NightColorFilter: &warm,
+		ID:         "moderender",
+		Username:   "testuser",
+		Name:       "Mode Render",
+		QuietHours: quietHoursWithFilter(&warm),
 	}
 	require.NoError(t, s.DB.Create(&device).Error)
 
@@ -45,7 +42,7 @@ func TestInvalidateDeviceAppRendersIfModeChanged(t *testing.T) {
 	device.Apps = []*data.App{&app}
 
 	before := snapshotDeviceMode(&device)
-	device.NightColorFilter = &dimmed
+	device.QuietHours.Windows[0].ColorFilter = &dimmed
 	s.invalidateDeviceAppRendersIfModeChanged(ctx, &device, before)
 
 	assert.True(t, app.LastRender.IsZero())
@@ -65,11 +62,10 @@ func TestFiltersChangedSinceLastRender(t *testing.T) {
 	warm := data.ColorFilterWarm
 	tz := "UTC"
 	device := data.Device{
-		NightModeEnabled: true,
-		NightStart:       "22:00",
-		NightEnd:         "06:00",
-		NightColorFilter: &dimmed,
-		Timezone:         &tz,
+		QuietHours: data.QuietHoursConfig{Windows: []data.QuietWindow{{
+			Enabled: true, StartHour: 22, EndHour: 6, Days: 0x7F, Mode: data.QuietModeDim, ColorFilter: &dimmed,
+		}}},
+		Timezone: &tz,
 	}
 	app := &data.App{
 		ColorFilter: &warm,

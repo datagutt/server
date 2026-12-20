@@ -1,5 +1,5 @@
 {{ define "schedule_trigger" }}
-{{- /* One night or dim mode boundary. Arguments (dict): Prefix, Label, TimeField, TimeValue, Trigger (*data.ScheduleTrigger, may be nil), Kinds (comma-separated), DefaultKind, HasCoordinates, SunTodayOK, SunToday (data.TodaySunEvents), Localizer. */ -}}
+{{- /* One dim mode boundary. Arguments (dict): Prefix, Label, TimeField, TimeValue, Trigger (*data.ScheduleTrigger, may be nil), Kinds (comma-separated), DefaultKind, HasCoordinates, SunTodayOK, SunToday (data.TodaySunEvents), Localizer. */ -}}
 {{ $kind := .DefaultKind }}
 {{ if .Trigger }}
 {{ $kind = string .Trigger.Kind }}
@@ -21,8 +21,6 @@
             {{ t $.Localizer "At sunrise" }}
             {{ else if eq . "sunset" }}
             {{ t $.Localizer "At sunset" }}
-            {{ else if eq . "night_end" }}
-            {{ t $.Localizer "When night mode ends" }}
             {{ end }}
         </option>
         {{ end }}

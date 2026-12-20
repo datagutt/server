@@ -12,7 +12,7 @@ import (
 	"github.com/nathan-osman/go-sunrise"
 )
 
-// TriggerKind selects what a night or dim mode boundary is anchored to.
+// TriggerKind selects what a dim mode boundary is anchored to.
 type TriggerKind string
 
 const (
@@ -22,16 +22,12 @@ const (
 	TriggerSunrise TriggerKind = "sunrise"
 	// TriggerSunset is the device location's sunset, shifted by Offset minutes.
 	TriggerSunset TriggerKind = "sunset"
-	// TriggerNightEnd follows whatever ends night mode on that day. Only valid
-	// as a dim mode end or weekend end; it is the default dim end (dim mode
-	// historically ended at the night end time).
-	TriggerNightEnd TriggerKind = "night_end"
 )
 
 // MaxTriggerOffsetMinutes bounds how far a sun trigger can be shifted.
 const MaxTriggerOffsetMinutes = 240
 
-// ScheduleTrigger is one boundary (start or end) of a night or dim schedule.
+// ScheduleTrigger is one boundary (start or end) of a dim schedule.
 type ScheduleTrigger struct {
 	Kind TriggerKind `json:"kind"`
 	// Time is the HH:MM clock time for TriggerTime.
@@ -52,9 +48,8 @@ func (t ScheduleTrigger) IsSunBased() bool {
 	return t.Kind == TriggerSunrise || t.Kind == TriggerSunset
 }
 
-// Validate checks the trigger is well formed. allowNightEnd permits
-// TriggerNightEnd, which only makes sense for a dim mode end.
-func (t ScheduleTrigger) Validate(allowNightEnd bool) error {
+// Validate checks the trigger is well formed.
+func (t ScheduleTrigger) Validate() error {
 	switch t.Kind {
 	case TriggerTime:
 		if _, ok := clockToMinutes(t.Time); !ok {
@@ -81,21 +76,15 @@ func (t ScheduleTrigger) Validate(allowNightEnd bool) error {
 				return errors.New("not-before time must not be later than not-after time")
 			}
 		}
-	case TriggerNightEnd:
-		if !allowNightEnd {
-			return errors.New("night_end is only valid as a dim mode end")
-		}
 	default:
 		return fmt.Errorf("unknown trigger kind %q", t.Kind)
 	}
 	return nil
 }
 
-// ModeSchedule holds the sun-aware and independent boundaries of a night or
-// dim schedule. A nil Start or End falls back to the legacy HH:MM device
-// fields (NightStart/NightEnd for night mode, DimTime for the dim start; the
-// dim end defaults to TriggerNightEnd), so existing devices behave exactly as
-// before.
+// ModeSchedule holds the sun-aware and independent boundaries of the dim
+// schedule. A nil Start falls back to the device's DimTime and a nil End to
+// defaultDimEnd.
 type ModeSchedule struct {
 	Start *ScheduleTrigger `json:"start,omitempty"`
 	End   *ScheduleTrigger `json:"end,omitempty"`
@@ -108,38 +97,43 @@ type ModeSchedule struct {
 	WeekendEnd *ScheduleTrigger `json:"weekend_end,omitempty"`
 }
 
-// Validate checks every trigger that is set. allowNightEnd permits a
-// TriggerNightEnd end, which only dim mode can use.
-func (s ModeSchedule) Validate(allowNightEnd bool) error {
+// Validate checks every trigger that is set.
+func (s ModeSchedule) Validate() error {
 	for _, part := range []struct {
-		name          string
-		trigger       *ScheduleTrigger
-		allowNightEnd bool
+		name    string
+		trigger *ScheduleTrigger
 	}{
-		{"start", s.Start, false},
-		{"end", s.End, allowNightEnd},
-		{"weekend end", s.WeekendEnd, allowNightEnd},
+		{"start", s.Start},
+		{"end", s.End},
+		{"weekend end", s.WeekendEnd},
 	} {
 		if part.trigger == nil {
 			continue
 		}
-		if err := part.trigger.Validate(part.allowNightEnd); err != nil {
+		if err := part.trigger.Validate(); err != nil {
 			return fmt.Errorf("%s: %w", part.name, err)
 		}
 	}
 	return nil
 }
 
-// ValidateSchedules checks the device's night and dim schedules, e.g. after
-// importing a device configuration.
+// ValidateSchedules checks the device's dim schedule.
 func (d *Device) ValidateSchedules() error {
-	if err := d.NightSchedule.Validate(false); err != nil {
-		return fmt.Errorf("night schedule: %w", err)
-	}
-	if err := d.DimSchedule.Validate(true); err != nil {
+	if err := d.DimSchedule.Validate(); err != nil {
 		return fmt.Errorf("dim schedule: %w", err)
 	}
 	return nil
+}
+
+// ValidateImportedSchedules checks the quiet hours and dim schedule of an
+// imported device configuration. Quiet hours are checked only where they are
+// written, so a window stored before validation existed does not block
+// unrelated changes to its device.
+func (d *Device) ValidateImportedSchedules() error {
+	if err := d.QuietHours.Validate(); err != nil {
+		return fmt.Errorf("quiet hours: %w", err)
+	}
+	return d.ValidateSchedules()
 }
 
 // UsesSun reports whether any trigger needs the device's coordinates.
@@ -264,13 +258,8 @@ func instantAtWall(wall time.Time, loc *time.Location) time.Time {
 	return t
 }
 
-// scheduleMode selects which of the device's schedules to evaluate.
-type scheduleMode int
-
-const (
-	nightSchedule scheduleMode = iota
-	dimSchedule
-)
+// defaultDimEnd ends dim mode when its schedule has no end of its own.
+const defaultDimEnd = "06:00"
 
 func isWeekend(day time.Weekday) bool {
 	return day == time.Saturday || day == time.Sunday
@@ -283,44 +272,32 @@ func weekendIndex(day time.Weekday) int {
 	return 0
 }
 
-// schedulePlan is a mode's triggers, looked up once per evaluation.
+// schedulePlan is the dim schedule's triggers, looked up once per evaluation.
 type schedulePlan struct {
 	start ScheduleTrigger
 	// ends holds the weekday (0) and weekend (1) end triggers.
 	ends [2]ScheduleTrigger
-	// usesSun is set if any trigger, including a night_end it follows, is
-	// sun-based; otherwise the windows repeat every week.
+	// usesSun is set if any trigger is sun-based; otherwise the windows
+	// repeat every week.
 	usesSun bool
 }
 
-// planFor returns the mode's plan, or false if it has no start.
-func (d *Device) planFor(mode scheduleMode) (schedulePlan, bool) {
-	start, ok := d.startTrigger(mode)
+// planFor returns the dim schedule's plan, or false if it has no start.
+func (d *Device) planFor() (schedulePlan, bool) {
+	start, ok := d.startTrigger()
 	if !ok {
 		return schedulePlan{}, false
 	}
 	plan := schedulePlan{
-		start:   start,
-		ends:    [2]ScheduleTrigger{d.endTriggerOn(mode, time.Monday), d.endTriggerOn(mode, time.Saturday)},
-		usesSun: start.IsSunBased(),
+		start: start,
+		ends:  [2]ScheduleTrigger{d.endTriggerOn(time.Monday), d.endTriggerOn(time.Saturday)},
 	}
-	for i, day := range [2]time.Weekday{time.Monday, time.Saturday} {
-		if end, ok := d.concreteTrigger(plan.ends[i], day); ok && end.IsSunBased() {
-			plan.usesSun = true
-		}
-	}
+	plan.usesSun = start.IsSunBased() || plan.ends[0].IsSunBased() || plan.ends[1].IsSunBased()
 	return plan, true
 }
 
-// startTrigger returns the mode's start trigger, or false if it has none.
-func (d *Device) startTrigger(mode scheduleMode) (ScheduleTrigger, bool) {
-	if mode == nightSchedule {
-		if d.NightSchedule.Start != nil {
-			return *d.NightSchedule.Start, true
-		}
-		start, _ := d.getNightScheduleBounds()
-		return ScheduleTrigger{Kind: TriggerTime, Time: start}, true
-	}
+// startTrigger returns the dim start trigger, or false if it has none.
+func (d *Device) startTrigger() (ScheduleTrigger, bool) {
 	if d.DimSchedule.Start != nil {
 		return *d.DimSchedule.Start, true
 	}
@@ -330,33 +307,16 @@ func (d *Device) startTrigger(mode scheduleMode) (ScheduleTrigger, bool) {
 	return ScheduleTrigger{Kind: TriggerTime, Time: *d.DimTime}, true
 }
 
-// endTriggerOn returns the mode's end trigger for an end on the given weekday.
-func (d *Device) endTriggerOn(mode scheduleMode, day time.Weekday) ScheduleTrigger {
-	schedule := &d.NightSchedule
-	if mode == dimSchedule {
-		schedule = &d.DimSchedule
-	}
+// endTriggerOn returns the dim end trigger for an end on the given weekday.
+func (d *Device) endTriggerOn(day time.Weekday) ScheduleTrigger {
+	schedule := &d.DimSchedule
 	if isWeekend(day) && schedule.WeekendEnd != nil {
 		return *schedule.WeekendEnd
 	}
 	if schedule.End != nil {
 		return *schedule.End
 	}
-	if mode == dimSchedule {
-		return ScheduleTrigger{Kind: TriggerNightEnd}
-	}
-	_, end := d.getNightScheduleBounds()
-	return ScheduleTrigger{Kind: TriggerTime, Time: end}
-}
-
-// concreteTrigger replaces a night_end reference with night mode's end
-// trigger for the given day, or returns false if it can't be resolved.
-func (d *Device) concreteTrigger(t ScheduleTrigger, day time.Weekday) (ScheduleTrigger, bool) {
-	if t.Kind != TriggerNightEnd {
-		return t, true
-	}
-	night := d.endTriggerOn(nightSchedule, day)
-	return night, night.Kind != TriggerNightEnd // a night end can't follow itself
+	return ScheduleTrigger{Kind: TriggerTime, Time: defaultDimEnd}
 }
 
 // sunFrameMinutes places a clock time in the 24 hours around a sun event,
@@ -408,10 +368,6 @@ func (d *Device) resolveTrigger(t ScheduleTrigger, day time.Time, loc *time.Loca
 // resolveTriggerRegime is resolveTrigger, also reporting the sun's regime
 // for sun triggers.
 func (d *Device) resolveTriggerRegime(t ScheduleTrigger, day time.Time, loc *time.Location) (time.Time, sunRegime, bool) {
-	t, ok := d.concreteTrigger(t, day.Weekday())
-	if !ok {
-		return time.Time{}, sunRisesAndSets, false
-	}
 	switch t.Kind {
 	case TriggerTime:
 		m, ok := clockToMinutes(t.Time)
@@ -494,9 +450,7 @@ func solarDayShift(lng float64, year int, loc *time.Location) int {
 const (
 	// lieInPastNoon is how far past solar noon a next-morning fixed end may
 	// run after a sunset start: a weekend lie-in until 13:00 or later. A later
-	// end belongs to the evening, and only pairs with that same evening,
-	// unless it is where night mode ends (a dim "until night ends" before a
-	// daytime night for a night-shift worker).
+	// end belongs to the evening, and only pairs with that same evening.
 	lieInPastNoon = 3 * time.Hour
 	// maxLeadIn and maxRunOn bound how far into darkness the fixed side of a
 	// window around the day may reach before it starts or after it ends.
@@ -506,7 +460,7 @@ const (
 	// the night and across midnight has already passed the solar-noon checks,
 	// so it is a long winter night (a late weekend lie-in in Helsinki, or
 	// polar night): it is trimmed to just under maxMixedWindow, from the
-	// sun's side, or from the end where night mode takes over before it.
+	// sun's side.
 	// Any other one means that day has no window.
 	maxMixedWindow = 23 * time.Hour
 	// convergedSlack is how far apart sunset and sunrise can be where they
@@ -605,16 +559,12 @@ func (d *Device) windowFor(plan *schedulePlan, day time.Time, loc *time.Location
 		return scheduleWindow{}, false
 	}
 	next := day.Add(wallDay)
-	sameEnd, sameOK := d.concreteTrigger(plan.ends[weekendIndex(day.Weekday())], day.Weekday())
-	nextEnd, nextOK := d.concreteTrigger(plan.ends[weekendIndex(next.Weekday())], next.Weekday())
-	if !sameOK || !nextOK {
-		return scheduleWindow{}, false
-	}
+	sameEnd := plan.ends[weekendIndex(day.Weekday())]
+	nextEnd := plan.ends[weekendIndex(next.Weekday())]
 	type candidate struct {
 		day     time.Time
 		trigger ScheduleTrigger
 	}
-	followsNight := func(c candidate) bool { return plan.ends[weekendIndex(c.day.Weekday())].Kind == TriggerNightEnd }
 	var candidates []candidate
 	nextFirst := d.endsNextDay(plan.start, start, nextEnd, day, loc)
 	if plan.start.IsSunBased() == sameEnd.IsSunBased() && plan.start.IsSunBased() == nextEnd.IsSunBased() {
@@ -642,9 +592,8 @@ func (d *Device) windowFor(plan *schedulePlan, day time.Time, loc *time.Location
 	// weekday end is a next-morning one: it may run past solar noon until the
 	// next day's start ("dim from sunset until 08:00, 17:00 at weekends").
 	lieIn := func(c candidate) bool {
-		weekday, ok := d.concreteTrigger(plan.ends[0], c.day.Weekday())
-		return ok && c.day.After(day) && isWeekend(c.day.Weekday()) && plan.ends[0] != plan.ends[1] &&
-			nominalMinutes(weekday) < nominalMinutes(plan.start)
+		return c.day.After(day) && isWeekend(c.day.Weekday()) && plan.ends[0] != plan.ends[1] &&
+			nominalMinutes(plan.ends[0]) < nominalMinutes(plan.start)
 	}
 	for _, c := range candidates {
 		end, endRegime, ok := d.resolveTriggerRegime(c.trigger, c.day, loc)
@@ -660,7 +609,7 @@ func (d *Device) windowFor(plan *schedulePlan, day time.Time, loc *time.Location
 		if lieIn(c) {
 			lieInUntil, _ = d.resolveTrigger(plan.start, c.day, loc)
 		}
-		if w, ok := d.mixedWindow(plan.start, c.trigger, start, end, day, c.day, loc, followsNight(c), lieInUntil); ok {
+		if w, ok := d.mixedWindow(plan.start, c.trigger, start, end, day, c.day, loc, lieInUntil); ok {
 			return w, true
 		}
 	}
@@ -669,7 +618,7 @@ func (d *Device) windowFor(plan *schedulePlan, day time.Time, loc *time.Location
 
 // mixedWindow checks a window between a fixed time and a sun event (see the
 // limits above), and trims or rejects one of maxMixedWindow or more.
-func (d *Device) mixedWindow(startTrigger, endTrigger ScheduleTrigger, start, end, day, endDay time.Time, loc *time.Location, followsNight bool, lieInUntil time.Time) (scheduleWindow, bool) {
+func (d *Device) mixedWindow(startTrigger, endTrigger ScheduleTrigger, start, end, day, endDay time.Time, loc *time.Location, lieInUntil time.Time) (scheduleWindow, bool) {
 	sunAtStart := startTrigger.IsSunBased()
 	aroundNight := (sunAtStart && startTrigger.Kind == TriggerSunset) || (!sunAtStart && endTrigger.Kind == TriggerSunrise)
 	overnight := endDay.After(day)
@@ -678,10 +627,7 @@ func (d *Device) mixedWindow(startTrigger, endTrigger ScheduleTrigger, start, en
 		// After a sunset, a fixed end is either the next morning's (until
 		// lieInPastNoon past solar noon) or the same evening's (from solar
 		// noon on): "sunset until 07:00", "sunset until 22:00".
-		// A later next-day end is only kept where it is night mode's end
-		// and that night starts after this window (a daytime night).
 		if overnight && end.After(d.solarNoon(endDay, loc).Add(lieInPastNoon)) &&
-			(!followsNight || !d.nightWindowEndsAfter(start, end, endDay, loc)) &&
 			(lieInUntil.IsZero() || !end.Before(lieInUntil)) {
 			return scheduleWindow{}, false
 		}
@@ -725,15 +671,7 @@ func (d *Device) mixedWindow(startTrigger, endTrigger ScheduleTrigger, start, en
 		return scheduleWindow{}, false
 	}
 	if sunAtStart {
-		// Trim the start, except before night mode: if night mode takes
-		// over before the trimmed end, the tail is hidden behind it, so cut
-		// that and keep the evening ("dim from sunset until night mode
-		// starts at 08:00" for a night-shift worker).
-		if trimmed := start.Add(maxMixedWindow - time.Minute); followsNight && d.nightStartsBy(end, endDay, trimmed.Add(time.Minute), loc) {
-			end = trimmed
-		} else {
-			start = end.Add(-maxMixedWindow + time.Minute)
-		}
+		start = end.Add(-maxMixedWindow + time.Minute)
 	} else {
 		end = start.Add(maxMixedWindow - time.Minute)
 	}
@@ -744,10 +682,10 @@ func wallMidnight(wall time.Time) time.Time {
 	return time.Date(wall.Year(), wall.Month(), wall.Day(), 0, 0, 0, 0, time.UTC)
 }
 
-// scheduleActiveAt reports whether the mode's schedule covers at, in at's
+// scheduleActiveAt reports whether the dim schedule covers at, in at's
 // location.
-func (d *Device) scheduleActiveAt(mode scheduleMode, at time.Time) bool {
-	plan, ok := d.planFor(mode)
+func (d *Device) scheduleActiveAt(at time.Time) bool {
+	plan, ok := d.planFor()
 	if !ok {
 		return false
 	}
@@ -793,8 +731,8 @@ const (
 // as before. It returns nil if there is no window at all within the
 // lookahead (a sun trigger without coordinates, or "06:30 to sunrise" in
 // Quito), which manual overrides report as an incomplete schedule.
-func (d *Device) scheduleNextChangeAt(mode scheduleMode, at time.Time) *time.Time {
-	plan, ok := d.planFor(mode)
+func (d *Device) scheduleNextChangeAt(at time.Time) *time.Time {
+	plan, ok := d.planFor()
 	if !ok {
 		return nil
 	}
@@ -873,32 +811,4 @@ func mergeOverlapping(windows []scheduleWindow) []scheduleWindow {
 		merged = append(merged, w)
 	}
 	return merged
-}
-
-// nightWindowEndingAt returns night mode's window that ends at end, if any.
-func (d *Device) nightWindowEndingAt(end, endDay time.Time, loc *time.Location) (scheduleWindow, bool) {
-	nightPlan, ok := d.planFor(nightSchedule)
-	if !ok || nightPlan.ends[0].Kind == TriggerNightEnd || nightPlan.ends[1].Kind == TriggerNightEnd {
-		return scheduleWindow{}, false
-	}
-	for _, day := range [2]time.Time{endDay.Add(-wallDay), endDay} {
-		if w, ok := d.windowFor(&nightPlan, day, loc); ok && w.End.Equal(end) {
-			return w, true
-		}
-	}
-	return scheduleWindow{}, false
-}
-
-// nightWindowEndsAfter reports whether night mode has a window ending at end
-// that starts at or after start: a dim "until night ends" leads into it.
-func (d *Device) nightWindowEndsAfter(start, end, endDay time.Time, loc *time.Location) bool {
-	w, ok := d.nightWindowEndingAt(end, endDay, loc)
-	return ok && !w.Start.Before(start)
-}
-
-// nightStartsBy reports whether night mode's window ending at end starts no
-// later than by.
-func (d *Device) nightStartsBy(end, endDay, by time.Time, loc *time.Location) bool {
-	w, ok := d.nightWindowEndingAt(end, endDay, loc)
-	return ok && !w.Start.After(by)
 }

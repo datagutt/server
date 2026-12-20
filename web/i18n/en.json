@@ -791,8 +791,8 @@
   "Night mode switches the device into its nighttime state during the scheduled window. It can use a different brightness, color filter, and optional dedicated app.": {
     "other": "Night mode switches the device into its nighttime state during the scheduled window. It can use a different brightness, color filter, and optional dedicated app."
   },
-  "Dim mode lowers brightness before or after the full night mode window. Use it when you want the device to stay visible but less bright.": {
-    "other": "Dim mode lowers brightness before or after the full night mode window. Use it when you want the device to stay visible but less bright."
+  "Dim mode lowers brightness on its own schedule. Use it when you want the device to stay visible but less bright. An active quiet hours window takes precedence.": {
+    "other": "Dim mode lowers brightness on its own schedule. Use it when you want the device to stay visible but less bright. An active quiet hours window takes precedence."
   },
   "Enable Dim Mode": {
     "other": "Enable Dim Mode"
@@ -1664,9 +1664,6 @@
   "Today's sunset": {
     "other": "Today's sunset"
   },
-  "When night mode ends": {
-    "other": "When night mode ends"
-  },
   "Same as weekdays": {
     "other": "Same as weekdays"
   },
@@ -1691,8 +1688,8 @@
   "Dim End on Weekends": {
     "other": "Dim End on Weekends"
   },
-  "By default dim mode ends when night mode ends.": {
-    "other": "By default dim mode ends when night mode ends."
+  "By default dim mode ends at 06:00.": {
+    "other": "By default dim mode ends at 06:00."
   },
   "Weekend ends apply on Saturday and Sunday mornings.": {
     "other": "Weekend ends apply on Saturday and Sunday mornings."
@@ -1964,8 +1961,8 @@
   "Invalid JSON file": {
     "other": "Invalid JSON file"
   },
-  "Invalid night or dim mode schedule in file": {
-    "other": "Invalid night or dim mode schedule in file"
+  "Invalid quiet hours or dim mode schedule in file": {
+    "other": "Invalid quiet hours or dim mode schedule in file"
   },
   "Import failed. See server logs for details.": {
     "other": "Import failed. See server logs for details."

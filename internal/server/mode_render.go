@@ -11,19 +11,21 @@ import (
 )
 
 type deviceModeSnapshot struct {
-	NightActive bool
+	QuietActive bool
 	DimActive   bool
-	NightFilter string
+	QuietFilter string
 	DimFilter   string
 }
 
 func snapshotDeviceMode(device *data.Device) deviceModeSnapshot {
+	now := deviceTimeNow(device)
+	quiet := device.GetEffectiveQuietWindow(now)
 	snap := deviceModeSnapshot{
-		NightActive: device.GetNightModeIsActive(),
-		DimActive:   device.GetDimModeIsActive(),
+		QuietActive: quiet != nil,
+		DimActive:   device.GetDimModeIsActiveAt(now),
 	}
-	if device.NightColorFilter != nil {
-		snap.NightFilter = string(*device.NightColorFilter)
+	if quiet != nil && quiet.ColorFilter != nil {
+		snap.QuietFilter = string(*quiet.ColorFilter)
 	}
 	if device.DimColorFilter != nil {
 		snap.DimFilter = string(*device.DimColorFilter)

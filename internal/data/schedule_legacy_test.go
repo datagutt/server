@@ -9,79 +9,29 @@ import (
 	"github.com/stretchr/testify/assert"
 )
 
-// The functions below are the schedule evaluation as it was before sun-aware
-// schedules, copied verbatim apart from being turned into plain functions.
-// They pin the guarantee that devices with no triggers set behave exactly as
-// before, including on DST transition days.
+// The functions below are the dim schedule evaluation as it was before
+// sun-aware schedules, copied verbatim apart from being turned into plain
+// functions and taking the night end as an argument (dim mode used to end
+// with night mode; the quiet hours migration turns that night end into the
+// dim schedule's end). They pin the guarantee that devices with no sun
+// triggers behave exactly as before, including on DST transition days.
 
-func legacyNightActiveAt(d Device, now time.Time) bool {
-	if !d.NightModeEnabled {
-		return false
-	}
-
-	start, end := d.getNightScheduleBounds()
-	currentMinutes := now.Hour()*60 + now.Minute()
-	startMinutes, startOK := clockToMinutes(start)
-	endMinutes, endOK := clockToMinutes(end)
-	if !startOK || !endOK {
-		return false
-	}
-
-	if startMinutes > endMinutes {
-		return currentMinutes >= startMinutes || currentMinutes <= endMinutes
-	}
-	return currentMinutes >= startMinutes && currentMinutes <= endMinutes
-}
-func legacyNightNextChangeAt(d Device, now time.Time) *time.Time {
-	if !d.NightModeEnabled {
-		return nil
-	}
-
-	start, end := d.getNightScheduleBounds()
-	startParsed, err := time.Parse("15:04", start)
-	if err != nil {
-		return nil
-	}
-	endParsed, err := time.Parse("15:04", end)
-	if err != nil {
-		return nil
-	}
-
-	var next *time.Time
-	for dayOffset := 0; dayOffset <= 2; dayOffset++ {
-		day := now.AddDate(0, 0, dayOffset)
-		candidates := []time.Time{
-			time.Date(day.Year(), day.Month(), day.Day(), startParsed.Hour(), startParsed.Minute(), 0, 0, now.Location()),
-			time.Date(day.Year(), day.Month(), day.Day(), endParsed.Hour(), endParsed.Minute(), 0, 0, now.Location()),
-		}
-		for _, candidate := range candidates {
-			if !candidate.After(now) {
-				continue
-			}
-			if next == nil || candidate.Before(*next) {
-				candidateCopy := candidate
-				next = &candidateCopy
-			}
-		}
-	}
-	return next
-}
-func legacyDimBounds(d Device) (string, string, bool) {
+func legacyDimBounds(d Device, nightEnd string) (string, string, bool) {
 	if d.DimTime == nil || *d.DimTime == "" {
 		return "", "", false
 	}
 	start := *d.DimTime
 	end := "06:00"
-	if d.NightEnd != "" {
-		end = d.NightEnd
+	if nightEnd != "" {
+		end = nightEnd
 	}
 	return start, end, true
 }
-func legacyDimActiveAt(d Device, now time.Time) bool {
+func legacyDimActiveAt(d Device, nightEnd string, now time.Time) bool {
 	if !d.DimModeEnabled {
 		return false
 	}
-	start, end, ok := legacyDimBounds(d)
+	start, end, ok := legacyDimBounds(d, nightEnd)
 	if !ok {
 		return false
 	}
@@ -111,7 +61,7 @@ func legacyGridTimes() []string {
 }
 
 // DST transition days in 2026 where gaps and repeated hours land on common
-// night-mode hours: Nuuk and Cairo shift at 23:00/00:00, Santiago at
+// dim mode hours: Nuuk and Cairo shift at 23:00/00:00, Santiago at
 // midnight, Lord Howe by 30 minutes.
 var legacyZoneDays = []struct{ zone, day string }{
 	{"UTC", "2026-06-15"},
@@ -165,35 +115,22 @@ func TestLegacyScheduleIsUnchanged(t *testing.T) {
 		t.Run(zd.zone+"/"+zd.day, func(t *testing.T) {
 			t.Parallel()
 			instants := legacyInstants(t, zd.zone, zd.day)
-			var night, next, dimmed mismatches
+			var dimmed mismatches
 			for _, a := range times {
 				for _, b := range times {
-					device := Device{NightModeEnabled: true, NightStart: a, NightEnd: b}
 					dimTime := a
-					dimDevice := Device{DimModeEnabled: true, DimTime: &dimTime, NightEnd: b}
+					dimDevice := Device{DimModeEnabled: true, DimTime: &dimTime}
+					if b != "" {
+						dimDevice.DimSchedule.End = &ScheduleTrigger{Kind: TriggerTime, Time: b}
+					}
 					for _, at := range instants {
-						if got, want := device.GetScheduledNightModeIsActiveAt(at), legacyNightActiveAt(device, at); got != want {
-							night.addf("night %s-%s at %s: got %v, legacy %v", a, b, at.Format(time.RFC3339), got, want)
-						}
-						if got, want := dimDevice.GetScheduledDimModeIsActiveAt(at), legacyDimActiveAt(dimDevice, at); got != want {
+						if got, want := dimDevice.GetScheduledDimModeIsActiveAt(at), legacyDimActiveAt(dimDevice, b, at); got != want {
 							dimmed.addf("dim %s, night end %s at %s: got %v, legacy %v", a, b, at.Format(time.RFC3339), got, want)
-						}
-						// NextChangeAt is compared away from transitions only.
-						// The legacy code also returned nil for loosely
-						// formatted times like "7:5" that its IsActive accepted.
-						if zd.zone != "UTC" || a == "7:5" || b == "7:5" {
-							continue
-						}
-						got, want := device.GetNightModeNextChangeAt(at), legacyNightNextChangeAt(device, at)
-						if (got == nil) != (want == nil) || (got != nil && !got.Equal(*want)) {
-							next.addf("night %s-%s at %s: got %v, legacy %v", a, b, at.Format(time.RFC3339), got, want)
 						}
 					}
 				}
 			}
-			night.check(t, "night IsActive")
 			dimmed.check(t, "dim IsActive")
-			next.check(t, "night NextChangeAt")
 		})
 	}
 }

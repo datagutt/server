@@ -42,15 +42,25 @@ Returns all devices accessible to the authenticated API key.
       "volume": 100,
       "muted": false,
       "isMuted": false,
-      "nightMode": {
-        "enabled": false,
-        "app": "",
-        "startTime": "",
-        "endTime": "",
-        "brightness": 0,
-        "mute": false,
-        "volume": 20,
-        "schedule": {}
+      "quietHours": {
+        "active": false,
+        "windows": [
+          {
+            "enabled": true,
+            "start_hour": 22,
+            "start_min": 0,
+            "end_hour": 7,
+            "end_min": 0,
+            "days": 127,
+            "mode": "dim",
+            "brightness": 10,
+            "app_iname": "",
+            "mute": true,
+            "volume": 20,
+            "color_filter": "moonlight"
+          }
+        ],
+        "nextChangeAt": "2024-01-01T22:00:00Z"
       },
       "dimMode": {
         "enabled": false,
@@ -71,8 +81,7 @@ Returns all devices accessible to the authenticated API key.
         "firmwareType": "gen1",
         "protocolVersion": 1,
         "macAddress": "aa:bb:cc:dd:ee:ff"
-      },
-      "autoDim": false
+      }
     }
   ]
 }
@@ -102,13 +111,12 @@ Update device settings. All fields are optional.
   "volume": 80,
   "muted": false,
   "intervalSec": 60,
-  "nightModeEnabled": true,
-  "nightModeApp": "clock",
-  "nightModeBrightness": 10,
-  "nightModeMute": false,
-  "nightModeVolume": 20,
-  "nightModeStartTime": "22:00",
-  "nightModeEndTime": "07:00",
+  "quietHours": {
+    "windows": [
+      { "enabled": true, "start_hour": 22, "start_min": 0, "end_hour": 7, "end_min": 0, "days": 127, "mode": "off" }
+    ]
+  },
+  "quietActive": false,
   "dimModeStartTime": "20:00",
   "dimModeBrightness": 30,
   "dimModeMute": false,
@@ -116,7 +124,7 @@ Update device settings. All fields are optional.
   "pinnedApp": "weather",
   "dimModeSchedule": {
     "start": { "kind": "sunset", "offset": 30, "notBefore": "17:00" },
-    "end": { "kind": "night_end" },
+    "end": { "kind": "time", "time": "23:00" },
     "weekendEnd": { "kind": "time", "time": "08:00" }
   }
 }
@@ -124,18 +132,34 @@ Update device settings. All fields are optional.
 
 **Response:** Updated device payload (same shape as GET).
 
-#### Night and dim mode schedules
+#### Quiet hours
 
-`nightModeSchedule` and `dimModeSchedule` set a mode's start, end and weekend end to sunrise or sunset as well as a fixed time. Each boundary is optional; an unset start or end uses `nightModeStartTime`/`nightModeEndTime` (or `dimModeStartTime`), and dim mode's end defaults to `night_end`, ending when night mode ends. The schedule replaces the mode's previous one. Setting `nightModeStartTime`, `nightModeEndTime` or `dimModeStartTime` replaces a sunrise or sunset boundary with that time.
+`quietHours` replaces the device's quiet hours with up to four windows. A window whose end is not after its start wraps past midnight, and that morning belongs to the day the window started. A window whose start and end are equal is never active.
 
 | Field | Meaning |
 |---|---|
-| `kind` | `time`, `sunrise`, `sunset`, or `night_end` (dim mode's end or weekend end only) |
+| `enabled` | Whether the window applies |
+| `start_hour`, `start_min`, `end_hour`, `end_min` | Local time of the device, 0 to 23 and 0 to 59 |
+| `days` | Days the window starts on, as a bit mask: 1 is Sunday, 2 Monday, up to 64 for Saturday |
+| `mode` | `off` blanks the display, `dim` lowers it to `brightness` (0 to 100), `app` shows the installation `app_iname` |
+| `mute` | Suppress sound notifications during the window |
+| `volume` | Optional sound volume (0 to 100) during the window; without it the device volume applies |
+| `color_filter` | Optional color filter during the window, overriding app filters |
+
+The first enabled window that covers the current time applies. `quietActive: false` suspends quiet hours until the next window starts or ends, and `quietActive: true` ends that suspension. It is rejected when no window is enabled. The device payload returns `active`, the windows, `overrideUntil` while such an override lasts, and `nextChangeAt`.
+
+#### Dim mode schedule
+
+`dimModeSchedule` sets dim mode's start, end and weekend end to sunrise or sunset as well as a fixed time. Each boundary is optional; an unset start uses `dimModeStartTime` and an unset end is 06:00. The schedule replaces the previous one. Setting `dimModeStartTime` replaces a sunrise or sunset start with that time. An active quiet hours window takes precedence over dim mode.
+
+| Field | Meaning |
+|---|---|
+| `kind` | `time`, `sunrise` or `sunset` |
 | `time` | `"HH:MM"` for `time` |
 | `offset` | Minutes after (positive) or before (negative) sunrise or sunset, up to ±240 |
 | `notBefore` / `notAfter` | Optional `"HH:MM"` limits for sunrise or sunset, e.g. never dim before 17:00 in winter |
 
-`weekendEnd` applies on Saturday and Sunday mornings. Sunrise and sunset use the device's location, which must be set. The device payload returns each mode's `schedule` in the same shape, and `nextChangeAt`, the next time the mode turns on or off, when it is enabled.
+`weekendEnd` applies on Saturday and Sunday mornings. Sunrise and sunset use the device's location, which must be set. The device payload returns the `schedule` in the same shape, and `nextChangeAt`, the next time dim mode turns on or off, when it is enabled.
 
 ### Reboot Device
 

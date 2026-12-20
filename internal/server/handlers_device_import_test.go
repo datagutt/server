@@ -45,17 +45,19 @@ func importDeviceConfig(t *testing.T, s *Server, user *data.User, device *data.D
 	postJSONFile(t, s.handleImportDeviceConfig, "/devices/"+device.ID+"/import_config", user, device, imported)
 }
 
-var invalidSchedule = data.ModeSchedule{End: &data.ScheduleTrigger{Kind: data.TriggerNightEnd}} // night can't end at night_end
+var invalidSchedule = data.ModeSchedule{End: &data.ScheduleTrigger{Kind: data.TriggerTime, Time: "25:00"}}
 
 func TestImportDeviceConfigCopiesSchedules(t *testing.T) {
 	s := newTestServer(t)
 	user := data.User{Username: "testuser"}
 	require.NoError(t, s.DB.Create(&user).Error)
 	device := data.Device{
-		ID:            "importdev",
-		Username:      "testuser",
-		APIKey:        "importkey",
-		NightSchedule: data.ModeSchedule{End: &data.ScheduleTrigger{Kind: data.TriggerTime, Time: "07:00"}},
+		ID:       "importdev",
+		Username: "testuser",
+		APIKey:   "importkey",
+		QuietHours: data.QuietHoursConfig{Windows: []data.QuietWindow{
+			{Enabled: true, StartHour: 22, EndHour: 7, Days: 0x7F, Mode: data.QuietModeOff},
+		}},
 	}
 	require.NoError(t, s.DB.Create(&device).Error)
 
@@ -63,7 +65,7 @@ func TestImportDeviceConfigCopiesSchedules(t *testing.T) {
 		Name: "window",
 		DimSchedule: data.ModeSchedule{
 			Start: &data.ScheduleTrigger{Kind: data.TriggerSunset, Offset: 30, NotBefore: "17:00"},
-			End:   &data.ScheduleTrigger{Kind: data.TriggerNightEnd},
+			End:   &data.ScheduleTrigger{Kind: data.TriggerSunrise},
 		},
 	}
 	importDeviceConfig(t, s, &user, &device, imported)
@@ -71,7 +73,7 @@ func TestImportDeviceConfigCopiesSchedules(t *testing.T) {
 	var saved data.Device
 	require.NoError(t, s.DB.First(&saved, "id = ?", device.ID).Error)
 	assert.Equal(t, imported.DimSchedule, saved.DimSchedule)
-	assert.Equal(t, data.ModeSchedule{}, saved.NightSchedule, "the target's old schedule is replaced, not kept")
+	assert.Empty(t, saved.QuietHours.Windows, "the target's old quiet hours are replaced, not kept")
 }
 
 func TestImportDeviceConfigRejectsInvalidSchedule(t *testing.T) {
@@ -81,12 +83,18 @@ func TestImportDeviceConfigRejectsInvalidSchedule(t *testing.T) {
 	device := data.Device{ID: "importdev", Username: "testuser", APIKey: "importkey", Name: "before"}
 	require.NoError(t, s.DB.Create(&device).Error)
 
-	imported := data.Device{Name: "after", NightSchedule: invalidSchedule}
-	importDeviceConfig(t, s, &user, &device, imported)
+	for name, imported := range map[string]data.Device{
+		"dim schedule": {Name: "after", DimSchedule: invalidSchedule},
+		"quiet hours": {Name: "after", QuietHours: data.QuietHoursConfig{Windows: []data.QuietWindow{
+			{Enabled: true, StartHour: 22, EndHour: 30, Days: 0x7F, Mode: data.QuietModeOff},
+		}}},
+	} {
+		importDeviceConfig(t, s, &user, &device, imported)
 
-	var saved data.Device
-	require.NoError(t, s.DB.First(&saved, "id = ?", device.ID).Error)
-	assert.Equal(t, "before", saved.Name, "nothing is imported")
+		var saved data.Device
+		require.NoError(t, s.DB.First(&saved, "id = ?", device.ID).Error)
+		assert.Equal(t, "before", saved.Name, "nothing is imported for invalid %s", name)
+	}
 }
 
 func TestImportDeviceConfigRejectsInvalidInstallationID(t *testing.T) {

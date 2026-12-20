@@ -262,7 +262,6 @@ func (s *Server) handleCreateDevicePost(w http.ResponseWriter, r *http.Request) 
 		Notes:                 formData.Notes,
 		Brightness:            data.BrightnessFromUIScale(formData.Brightness, deviceScale),
 		CustomBrightnessScale: "",
-		NightBrightness:       0,
 		DefaultInterval:       15,
 		Volume:                100,
 		Location:              location,
@@ -343,8 +342,8 @@ func (s *Server) handleUpdateDeviceGet(w http.ResponseWriter, r *http.Request) {
 	// Calculate UI Brightness
 	bUI := device.Brightness.UIScale(customScale)
 
-	// Calculate Night Brightness UI
-	nbUI := device.NightBrightness.UIScale(customScale)
+	// Build the quiet-hours window rows for the editor
+	quietWindows := buildQuietWindowViews(device, customScale)
 
 	// Calculate Dim Brightness UI
 	dbUI := 2 // Default
@@ -394,7 +393,7 @@ func (s *Server) handleUpdateDeviceGet(w http.ResponseWriter, r *http.Request) {
 		DefaultWsURL:              defaultWsURL,
 		FirmwareImgURL:            firmwareImgURL,
 		BrightnessUI:              bUI,
-		NightBrightnessUI:         nbUI,
+		QuietWindows:              quietWindows,
 		DimBrightnessUI:           dbUI,
 		DefaultBrightnessScale:    device.Type.DefaultBrightnessScale(),
 		FirmwareAvailable:         firmwareAvailable,
@@ -521,81 +520,18 @@ func (s *Server) handleUpdateDevicePost(w http.ResponseWriter, r *http.Request) 
 		device.InterstitialApp = nil
 	}
 
-	// 5. Night Mode
+	// 5. Quiet Hours
 	modeSnapshotBefore := snapshotDeviceMode(device)
-	nightModeWasEnabled := device.NightModeEnabled
-	nightStartWas := device.NightStart
-	nightEndWas := device.NightEnd
-	device.NightModeEnabled = r.FormValue("night_mode_enabled") == "on"
-	device.NightModeMute = r.FormValue("night_mode_mute") == "on"
-	if nmVolStr := r.FormValue("night_mode_volume"); nmVolStr != "" {
-		if nmVol, err := strconv.Atoi(nmVolStr); err == nil && nmVol >= 0 && nmVol <= 100 {
-			device.NightModeVolume = &nmVol
-		}
-	} else {
-		device.NightModeVolume = nil
-	}
-
-	nightStart := r.FormValue("night_start")
-	if nightStart != "" {
-		parsed, err := parseTimeInput(nightStart)
-		if err != nil {
-			s.flashAndRedirect(w, r, fmt.Sprintf("Invalid night start time: %v", err), fmt.Sprintf("/devices/%s/update", device.ID), http.StatusSeeOther)
-			return
-		}
-		device.NightStart = parsed
-	}
-
-	nightEnd := r.FormValue("night_end")
-	if nightEnd != "" {
-		parsed, err := parseTimeInput(nightEnd)
-		if err != nil {
-			s.flashAndRedirect(w, r, fmt.Sprintf("Invalid night end time: %v", err), fmt.Sprintf("/devices/%s/update", device.ID), http.StatusSeeOther)
-			return
-		}
-		device.NightEnd = parsed
-	}
-
-	nightScheduleWas := device.NightSchedule
-	nightSchedule, err := modeScheduleFromForm(r, "night", "night_start", "night_end", true)
+	quietBefore, _ := json.Marshal(device.QuietHours)
+	newQuiet, err := parseQuietHoursForm(r, device, customScale)
 	if err != nil {
-		s.flashAndRedirect(w, r, fmt.Sprintf("Invalid night schedule: %v", err), fmt.Sprintf("/devices/%s/update", device.ID), http.StatusSeeOther)
+		s.flashAndRedirect(w, r, err.Error(), fmt.Sprintf("/devices/%s/update", device.ID), http.StatusSeeOther)
 		return
 	}
-	device.NightSchedule = nightSchedule
-
-	if nbUI, err := strconv.Atoi(r.FormValue("night_brightness")); err == nil {
-		device.NightBrightness = data.BrightnessFromUIScale(nbUI, customScale)
-	}
-
-	nightApp := r.FormValue("night_mode_app")
-	if nightApp != "None" {
-		exists := false
-		for _, app := range device.Apps {
-			if app.Iname == nightApp {
-				exists = true
-				break
-			}
-		}
-		if !exists {
-			slog.Warn("Night mode app not found", "app", nightApp)
-		}
-		device.NightModeApp = nightApp
-	} else {
-		device.NightModeApp = ""
-	}
-
-	nightColorFilter := r.FormValue("night_color_filter")
-	if nightColorFilter != "none" {
-		val := data.ColorFilter(nightColorFilter)
-		device.NightColorFilter = &val
-	} else {
-		device.NightColorFilter = nil
-	}
-
-	if !device.NightModeEnabled || nightModeWasEnabled != device.NightModeEnabled || nightStartWas != device.NightStart || nightEndWas != device.NightEnd ||
-		!reflect.DeepEqual(nightScheduleWas, device.NightSchedule) {
-		clearNightModeOverride(device)
+	device.QuietHours = newQuiet
+	quietAfter, _ := json.Marshal(device.QuietHours)
+	if !device.HasEnabledQuietWindow() || string(quietBefore) != string(quietAfter) {
+		clearQuietOverride(device)
 	}
 
 	// 6. Dim Mode
@@ -627,7 +563,7 @@ func (s *Server) handleUpdateDevicePost(w http.ResponseWriter, r *http.Request) 
 	}
 
 	dimScheduleWas := device.DimSchedule
-	dimSchedule, err := modeScheduleFromForm(r, "dim", "dim_time", "dim_end_time", false)
+	dimSchedule, err := modeScheduleFromForm(r, "dim", "dim_time", "dim_end_time")
 	if err != nil {
 		s.flashAndRedirect(w, r, fmt.Sprintf("Invalid dim schedule: %v", err), fmt.Sprintf("/devices/%s/update", device.ID), http.StatusSeeOther)
 		return
@@ -701,12 +637,12 @@ func (s *Server) handleUpdateDevicePost(w http.ResponseWriter, r *http.Request) 
 		device.Locale = nil
 	}
 
-	// Night and dim schedules are checked once the location is known.
+	// Quiet hours and the dim schedule are checked once the location is known.
 	if err := device.ValidateSchedules(); err != nil {
 		s.flashAndRedirect(w, r, fmt.Sprintf("Invalid schedule: %v", err), fmt.Sprintf("/devices/%s/update", device.ID), http.StatusSeeOther)
 		return
 	}
-	if (device.NightSchedule.UsesSun() || device.DimSchedule.UsesSun()) && !device.HasCoordinates() {
+	if device.DimSchedule.UsesSun() && !device.HasCoordinates() {
 		s.flashAndRedirect(w, r, "Set this device's location to use sunrise and sunset.", fmt.Sprintf("/devices/%s/update", device.ID), http.StatusSeeOther)
 		return
 	}
@@ -741,6 +677,17 @@ func (s *Server) handleUpdateDevicePost(w http.ResponseWriter, r *http.Request) 
 		slog.Error("Failed to update device", "error", err)
 		http.Error(w, "Internal Server Error", http.StatusInternalServerError)
 		return
+	}
+
+	// Push the new quiet schedule to a connected device so its local blanking
+	// engine tracks edits without waiting for a reconnect. Only sent when the
+	// schedule actually changed to avoid noise on unrelated setting saves.
+	if string(quietBefore) != string(quietAfter) {
+		if payload, err := buildQuietHoursCommand(device); err != nil {
+			slog.Error("Failed to build quiet-hours command", "device", device.ID, "error", err)
+		} else {
+			s.Broadcaster.Notify(device.ID, DeviceCommandMessage{Payload: payload})
+		}
 	}
 
 	user := GetUser(r)
@@ -849,9 +796,9 @@ func (s *Server) handleImportDeviceConfig(w http.ResponseWriter, r *http.Request
 		s.flashAndRedirect(w, r, "Invalid JSON file", fmt.Sprintf("/devices/%s/update", device.ID), http.StatusSeeOther)
 		return
 	}
-	if err := importedDevice.ValidateSchedules(); err != nil {
-		slog.Error("Imported device has an invalid night or dim schedule", "error", err)
-		s.flashAndRedirect(w, r, "Invalid night or dim mode schedule in file", fmt.Sprintf("/devices/%s/update", device.ID), http.StatusSeeOther)
+	if err := importedDevice.ValidateImportedSchedules(); err != nil {
+		slog.Error("Imported device has invalid quiet hours or dim schedule", "error", err)
+		s.flashAndRedirect(w, r, "Invalid quiet hours or dim mode schedule in file", fmt.Sprintf("/devices/%s/update", device.ID), http.StatusSeeOther)
 		return
 	}
 	if err := validateImportedApps(importedDevice.Apps); err != nil {
@@ -901,14 +848,11 @@ func (s *Server) handleImportDeviceConfig(w http.ResponseWriter, r *http.Request
 		device.Notes = importedDevice.Notes
 		device.Brightness = importedDevice.Brightness
 		device.CustomBrightnessScale = importedDevice.CustomBrightnessScale
-		device.NightModeEnabled = importedDevice.NightModeEnabled
-		device.NightModeApp = importedDevice.NightModeApp
-		device.NightStart = importedDevice.NightStart
-		device.NightEnd = importedDevice.NightEnd
-		device.NightBrightness = importedDevice.NightBrightness
+		device.QuietHours = importedDevice.QuietHours
+		device.QuietOverride = importedDevice.QuietOverride
+		device.QuietOverrideUntil = importedDevice.QuietOverrideUntil
 		device.DimTime = importedDevice.DimTime
 		device.DimBrightness = importedDevice.DimBrightness
-		device.NightSchedule = importedDevice.NightSchedule
 		device.DimSchedule = importedDevice.DimSchedule
 		device.DefaultInterval = importedDevice.DefaultInterval
 		device.Timezone = importedDevice.Timezone
@@ -921,7 +865,6 @@ func (s *Server) handleImportDeviceConfig(w http.ResponseWriter, r *http.Request
 		device.LastSeen = importedDevice.LastSeen
 		device.Info = importedDevice.Info
 		device.ColorFilter = importedDevice.ColorFilter
-		device.NightColorFilter = importedDevice.NightColorFilter
 		device.DimColorFilter = importedDevice.DimColorFilter
 		device.SwapColors = importedDevice.SwapColors
 		device.RequireAPIKey = importedDevice.RequireAPIKey
@@ -1150,8 +1093,8 @@ func (s *Server) handleTestSoundDevice(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Server) handleSetNightModeOverride(w http.ResponseWriter, r *http.Request) {
-	s.setModeOverride(w, r, "night")
+func (s *Server) handleSetQuietOverride(w http.ResponseWriter, r *http.Request) {
+	s.setModeOverride(w, r, "quiet")
 }
 
 func (s *Server) handleSetDimModeOverride(w http.ResponseWriter, r *http.Request) {
@@ -1175,10 +1118,10 @@ func (s *Server) setModeOverride(w http.ResponseWriter, r *http.Request, mode st
 	var displayMode string
 
 	switch mode {
-	case "night":
-		enabled = device.NightModeEnabled
-		wsPrefix = "nightMode"
-		displayMode = "Night"
+	case "quiet":
+		enabled = device.HasEnabledQuietWindow()
+		wsPrefix = "quietMode"
+		displayMode = "Quiet"
 	case "dim":
 		enabled = device.DimModeEnabled
 		wsPrefix = "dimMode"
@@ -1194,11 +1137,11 @@ func (s *Server) setModeOverride(w http.ResponseWriter, r *http.Request, mode st
 	}
 
 	switch mode {
-	case "night":
-		overrideUntil, err = setNightModeOverride(device, active)
+	case "quiet":
+		overrideUntil, err = setQuietOverride(device, active)
 		updates = map[string]any{
-			"night_mode_override":       device.NightModeOverride,
-			"night_mode_override_until": device.NightModeOverrideUntil,
+			"quiet_override":       device.QuietOverride,
+			"quiet_override_until": device.QuietOverrideUntil,
 		}
 	case "dim":
 		overrideUntil, err = setDimModeOverride(device, active)
@@ -1268,9 +1211,9 @@ func (s *Server) handleImportNewDeviceConfig(w http.ResponseWriter, r *http.Requ
 		s.flashAndRedirect(w, r, "Invalid JSON file", "/devices/create", http.StatusSeeOther)
 		return
 	}
-	if err := importedDevice.ValidateSchedules(); err != nil {
-		slog.Error("Imported device has an invalid night or dim schedule", "error", err)
-		s.flashAndRedirect(w, r, "Invalid night or dim mode schedule in file", "/devices/create", http.StatusSeeOther)
+	if err := importedDevice.ValidateImportedSchedules(); err != nil {
+		slog.Error("Imported device has invalid quiet hours or dim schedule", "error", err)
+		s.flashAndRedirect(w, r, "Invalid quiet hours or dim mode schedule in file", "/devices/create", http.StatusSeeOther)
 		return
 	}
 
@@ -1481,4 +1424,194 @@ func (s *Server) handleUpdateFirmwareSettings(w http.ResponseWriter, r *http.Req
 	}
 
 	w.WriteHeader(http.StatusOK)
+}
+
+// clockFromHM formats an hour/minute pair as "HH:MM".
+func clockFromHM(hour, minute uint8) string {
+	return fmt.Sprintf("%02d:%02d", hour, minute)
+}
+
+// parseHM parses a normalized "HH:MM" string into hour/minute components.
+func parseHM(value string) (uint8, uint8, error) {
+	parts := strings.Split(value, ":")
+	if len(parts) != 2 {
+		return 0, 0, fmt.Errorf("invalid time format: %s", value)
+	}
+	hour, err := strconv.Atoi(parts[0])
+	if err != nil || hour < 0 || hour > 23 {
+		return 0, 0, fmt.Errorf("invalid hour: %s", value)
+	}
+	minute, err := strconv.Atoi(parts[1])
+	if err != nil || minute < 0 || minute > 59 {
+		return 0, 0, fmt.Errorf("invalid minute: %s", value)
+	}
+	return uint8(hour), uint8(minute), nil
+}
+
+// buildQuietWindowViews expands the device's stored quiet windows into a fixed
+// set of editor rows, padding missing slots with sensible defaults.
+func buildQuietWindowViews(device *data.Device, customScale map[int]int) []QuietWindowView {
+	views := make([]QuietWindowView, data.MaxQuietWindows)
+	for i := range data.MaxQuietWindows {
+		view := QuietWindowView{
+			Index:        i,
+			Start:        "22:00",
+			End:          "06:00",
+			Days:         0x7F,
+			Mode:         string(data.QuietModeDim),
+			BrightnessUI: 0,
+			Volume:       device.GetVolume(),
+			ColorFilter:  string(data.ColorFilterNone),
+		}
+		if i < len(device.QuietHours.Windows) {
+			w := device.QuietHours.Windows[i]
+			view.Enabled = w.Enabled
+			view.Start = clockFromHM(w.StartHour, w.StartMin)
+			view.End = clockFromHM(w.EndHour, w.EndMin)
+			view.Days = w.Days
+			mode := string(w.Mode)
+			if mode == "" {
+				mode = string(data.QuietModeDim)
+			}
+			view.Mode = mode
+			view.BrightnessUI = w.Brightness.UIScale(customScale)
+			view.AppIname = w.AppIname
+			view.Mute = w.Mute
+			if w.Volume != nil {
+				view.Volume = *w.Volume
+			}
+			if w.ColorFilter != nil {
+				view.ColorFilter = string(*w.ColorFilter)
+			}
+		}
+		views[i] = view
+	}
+	return views
+}
+
+// parseQuietHoursForm reads the multi-window quiet-hours editor fields into a
+// QuietHoursConfig. Windows without a valid start/end pair are skipped.
+func parseQuietHoursForm(r *http.Request, device *data.Device, customScale map[int]int) (data.QuietHoursConfig, error) {
+	var cfg data.QuietHoursConfig
+	for i := range data.MaxQuietWindows {
+		startRaw := r.FormValue(fmt.Sprintf("qh_start_%d", i))
+		endRaw := r.FormValue(fmt.Sprintf("qh_end_%d", i))
+		if strings.TrimSpace(startRaw) == "" || strings.TrimSpace(endRaw) == "" {
+			continue
+		}
+
+		startNorm, err := parseTimeInput(startRaw)
+		if err != nil {
+			return cfg, fmt.Errorf("invalid quiet hours start time (window %d): %v", i+1, err)
+		}
+		endNorm, err := parseTimeInput(endRaw)
+		if err != nil {
+			return cfg, fmt.Errorf("invalid quiet hours end time (window %d): %v", i+1, err)
+		}
+		sh, sm, err := parseHM(startNorm)
+		if err != nil {
+			return cfg, fmt.Errorf("invalid quiet hours start time (window %d): %v", i+1, err)
+		}
+		eh, em, err := parseHM(endNorm)
+		if err != nil {
+			return cfg, fmt.Errorf("invalid quiet hours end time (window %d): %v", i+1, err)
+		}
+
+		var days uint8
+		for d := range 7 {
+			if r.FormValue(fmt.Sprintf("qh_day_%d_%d", i, d)) == "on" {
+				days |= uint8(1) << uint(d)
+			}
+		}
+
+		mode := data.QuietMode(r.FormValue(fmt.Sprintf("qh_mode_%d", i)))
+		switch mode {
+		case data.QuietModeOff, data.QuietModeDim, data.QuietModeApp:
+		default:
+			mode = data.QuietModeDim
+		}
+
+		window := data.QuietWindow{
+			Enabled:   r.FormValue(fmt.Sprintf("qh_enabled_%d", i)) == "on",
+			StartHour: sh,
+			StartMin:  sm,
+			EndHour:   eh,
+			EndMin:    em,
+			Days:      days,
+			Mode:      mode,
+		}
+
+		if mode == data.QuietModeDim {
+			if bUI, err := strconv.Atoi(r.FormValue(fmt.Sprintf("qh_brightness_%d", i))); err == nil {
+				window.Brightness = data.BrightnessFromUIScale(bUI, customScale)
+			}
+		}
+
+		if mode == data.QuietModeApp {
+			appIname := r.FormValue(fmt.Sprintf("qh_app_%d", i))
+			if appIname != "" && appIname != "None" {
+				if device.GetApp(appIname) == nil {
+					slog.Warn("Quiet hours app not found", "app", appIname, "device", device.ID)
+				}
+				window.AppIname = appIname
+			}
+		}
+
+		window.Mute = r.FormValue(fmt.Sprintf("qh_mute_%d", i)) == "on"
+		if volRaw := r.FormValue(fmt.Sprintf("qh_volume_%d", i)); volRaw != "" {
+			vol, err := strconv.Atoi(volRaw)
+			if err != nil || vol < 0 || vol > 100 {
+				return cfg, fmt.Errorf("invalid quiet hours volume (window %d): %s", i+1, volRaw)
+			}
+			window.Volume = &vol
+		}
+		if filter := r.FormValue(fmt.Sprintf("qh_color_filter_%d", i)); filter != "" && filter != string(data.ColorFilterNone) {
+			val := data.ColorFilter(filter)
+			window.ColorFilter = &val
+		}
+
+		cfg.Windows = append(cfg.Windows, window)
+	}
+	return cfg, nil
+}
+
+// quietHoursWireWindow is the window shape the device firmware's local quiet
+// engine understands. The firmware only blanks the display, so it reads just the
+// schedule fields (no mode/brightness/app).
+type quietHoursWireWindow struct {
+	Enabled   bool  `json:"enabled"`
+	StartHour uint8 `json:"start_hour"`
+	StartMin  uint8 `json:"start_min"`
+	EndHour   uint8 `json:"end_hour"`
+	EndMin    uint8 `json:"end_min"`
+	Days      uint8 `json:"days"`
+}
+
+// buildQuietHoursCommand marshals the device's quiet schedule into the WebSocket
+// config envelope the firmware parses ({"quiet_hours":{"windows":[...]}}).
+//
+// Only "off" windows are sent. The firmware's local engine blanks the display
+// for every window it receives, which matches the "off" mode exactly; "dim" and
+// "app" windows keep the display on and are realized server-side (brightness and
+// app selection in the delivered image stream), so mirroring them to the device
+// blanking engine would wrongly black out the panel. An empty windows array is a
+// valid message that clears the device's local schedule.
+func buildQuietHoursCommand(device *data.Device) ([]byte, error) {
+	windows := make([]quietHoursWireWindow, 0, len(device.QuietHours.Windows))
+	for _, w := range device.QuietHours.Windows {
+		if w.Mode != data.QuietModeOff {
+			continue
+		}
+		windows = append(windows, quietHoursWireWindow{
+			Enabled:   w.Enabled,
+			StartHour: w.StartHour,
+			StartMin:  w.StartMin,
+			EndHour:   w.EndHour,
+			EndMin:    w.EndMin,
+			Days:      w.Days,
+		})
+	}
+	return json.Marshal(map[string]any{
+		"quiet_hours": map[string]any{"windows": windows},
+	})
 }

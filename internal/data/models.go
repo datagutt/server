@@ -4,6 +4,7 @@ import (
 	"database/sql/driver"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sort"
 	"strconv"
 	"strings"
@@ -479,6 +480,111 @@ const (
 	ColorFilterPastel     ColorFilter = "pastel"
 )
 
+// QuietMode selects what a quiet-hours window does while active.
+type QuietMode string
+
+const (
+	QuietModeOff QuietMode = "off" // display fully off
+	QuietModeDim QuietMode = "dim" // reduce brightness to the window's Brightness
+	QuietModeApp QuietMode = "app" // serve the window's AppIname
+)
+
+// QuietWindow describes one quiet-hours schedule window. The window model
+// (times as hour/minute pairs, a weekday bitmask, and overnight wrap) matches
+// the device firmware exactly so server and device share one mental model.
+//
+// Days is a bitmask with bit0=Sunday .. bit6=Saturday. A window with EndHour:Min
+// less than or equal to StartHour:Min wraps past midnight, and the wrapped
+// morning portion is attributed to the day the window STARTED (so a Friday-only
+// window covers into Saturday morning). end==start is never active.
+type QuietWindow struct {
+	Enabled    bool       `json:"enabled"`
+	StartHour  uint8      `json:"start_hour"`
+	StartMin   uint8      `json:"start_min"`
+	EndHour    uint8      `json:"end_hour"`
+	EndMin     uint8      `json:"end_min"`
+	Days       uint8      `json:"days"` // bit0=Sunday .. bit6=Saturday
+	Mode       QuietMode  `json:"mode"`
+	Brightness Brightness `json:"brightness"` // used when Mode == QuietModeDim
+	AppIname   string     `json:"app_iname"`  // used when Mode == QuietModeApp
+
+	// Server-side only: the firmware's copy of the schedule (see
+	// buildQuietHoursCommand) carries just the timing of "off" windows.
+	Mute        bool         `json:"mute"`
+	Volume      *int         `json:"volume,omitempty"`       // nil keeps the device volume
+	ColorFilter *ColorFilter `json:"color_filter,omitempty"` // nil keeps the device filters
+}
+
+// MaxQuietWindows matches the device firmware's window count so both sides
+// share one model.
+const MaxQuietWindows = 4
+
+// QuietHoursConfig holds up to MaxQuietWindows quiet-hours windows. Stored as a
+// JSON text column on Device via the driver.Valuer / sql.Scanner pair below.
+type QuietHoursConfig struct {
+	Windows []QuietWindow `json:"windows"`
+}
+
+// Validate checks the windows are well formed. Callers that accept a color
+// filter from outside also check it names a filter the renderer knows.
+func (q QuietHoursConfig) Validate() error {
+	if len(q.Windows) > MaxQuietWindows {
+		return fmt.Errorf("at most %d windows are allowed", MaxQuietWindows)
+	}
+	for i, w := range q.Windows {
+		if err := w.validate(); err != nil {
+			return fmt.Errorf("window %d: %w", i+1, err)
+		}
+	}
+	return nil
+}
+
+func (w QuietWindow) validate() error {
+	if w.StartHour > 23 || w.EndHour > 23 || w.StartMin > 59 || w.EndMin > 59 {
+		return errors.New("times must be between 00:00 and 23:59")
+	}
+	if w.Days > 0x7F {
+		return errors.New("days must be a 7 bit weekday mask")
+	}
+	switch w.Mode {
+	case QuietModeOff, QuietModeDim, QuietModeApp:
+	default:
+		return fmt.Errorf("unknown mode %q", w.Mode)
+	}
+	if w.Brightness < 0 || w.Brightness > 100 {
+		return errors.New("brightness must be between 0 and 100")
+	}
+	if w.Volume != nil && (*w.Volume < 0 || *w.Volume > 100) {
+		return errors.New("volume must be between 0 and 100")
+	}
+	return nil
+}
+
+func (q QuietHoursConfig) Value() (driver.Value, error) {
+	return json.Marshal(q)
+}
+
+func (q *QuietHoursConfig) Scan(value any) error {
+	if value == nil {
+		*q = QuietHoursConfig{}
+		return nil
+	}
+	var bytes []byte
+	switch v := value.(type) {
+	case []byte:
+		bytes = v
+	case string:
+		bytes = []byte(v)
+	default:
+		return errors.New("type assertion to []byte or string failed")
+	}
+	if len(bytes) == 0 {
+		*q = QuietHoursConfig{}
+		return nil
+	}
+	return json.Unmarshal(bytes, q)
+}
+
 // DeviceLocation stores lat/lng and timezone.
 type DeviceLocation struct {
 	Description string  `json:"description"`
@@ -742,35 +848,29 @@ type App struct {
 }
 
 type Device struct {
-	ID                     string      `gorm:"primaryKey"                          json:"id"` // 8-char hex
-	Username               string      `gorm:"index"                               json:"username"`
-	Name                   string      `json:"name"`
-	Type                   DeviceType  `gorm:"type:text"                           json:"type"`
-	APIKey                 string      `gorm:"uniqueIndex"                         json:"api_key"`
-	ImgURL                 string      `json:"img_url"`
-	WsURL                  string      `json:"ws_url"`
-	Notes                  string      `json:"notes"`
-	Brightness             Brightness  `gorm:"default:20"                          json:"brightness"` // 0-100
-	CustomBrightnessScale  string      `json:"custom_brightness_scale"`
-	NightModeEnabled       bool        `json:"night_mode_enabled"`
-	NightModeApp           string      `json:"night_mode_app"`
-	NightStart             string      `json:"night_start"` // HH:MM
-	NightEnd               string      `json:"night_end"`   // HH:MM
-	NightBrightness        Brightness  `gorm:"default:0"                           json:"night_brightness"`
-	NightModeOverride      *bool       `json:"night_mode_override,omitempty"`
-	NightModeOverrideUntil *time.Time  `json:"night_mode_override_until,omitempty"`
-	DimModeEnabled         bool        `json:"dim_mode_enabled"`
-	DimModeOverride        *bool       `json:"dim_mode_override,omitempty"`
-	DimModeOverrideUntil   *time.Time  `json:"dim_mode_override_until,omitempty"`
-	DimTime                *string     `json:"dim_time"`
-	DimBrightness          *Brightness `json:"dim_brightness"`
-	DefaultInterval        int         `gorm:"default:15"                          json:"default_interval"`
+	ID                    string           `gorm:"primaryKey"                        json:"id"` // 8-char hex
+	Username              string           `gorm:"index"                             json:"username"`
+	Name                  string           `json:"name"`
+	Type                  DeviceType       `gorm:"type:text"                         json:"type"`
+	APIKey                string           `gorm:"uniqueIndex"                       json:"api_key"`
+	ImgURL                string           `json:"img_url"`
+	WsURL                 string           `json:"ws_url"`
+	Notes                 string           `json:"notes"`
+	Brightness            Brightness       `gorm:"default:20"                        json:"brightness"` // 0-100
+	CustomBrightnessScale string           `json:"custom_brightness_scale"`
+	QuietHours            QuietHoursConfig `gorm:"type:text"                         json:"quiet_hours"`
+	QuietOverride         *bool            `json:"quiet_override,omitempty"`
+	QuietOverrideUntil    *time.Time       `json:"quiet_override_until,omitempty"`
+	DimModeEnabled        bool             `json:"dim_mode_enabled"`
+	DimModeOverride       *bool            `json:"dim_mode_override,omitempty"`
+	DimModeOverrideUntil  *time.Time       `json:"dim_mode_override_until,omitempty"`
+	DimTime               *string          `json:"dim_time"`
+	DimBrightness         *Brightness      `json:"dim_brightness"`
+	DefaultInterval       int              `gorm:"default:15"                        json:"default_interval"`
 
-	// Sun-aware and independent night/dim boundaries. Unset parts fall back
-	// to the HH:MM fields above as described on ModeSchedule; with both empty
-	// the device behaves exactly as before.
-	NightSchedule ModeSchedule `gorm:"type:text" json:"night_schedule"`
-	DimSchedule   ModeSchedule `gorm:"type:text" json:"dim_schedule"`
+	// Sun-aware and independent dim boundaries. Unset parts fall back to
+	// DimTime and a 06:00 end as described on ModeSchedule.
+	DimSchedule ModeSchedule `gorm:"type:text" json:"dim_schedule"`
 
 	Timezone *string `json:"timezone"`
 	Locale   *string `json:"locale"`
@@ -789,9 +889,8 @@ type Device struct {
 	// DeviceInfo fields (FirmwareVersion etc)
 	Info DeviceInfo `gorm:"type:text" json:"info"`
 
-	ColorFilter      *ColorFilter `json:"color_filter"`
-	NightColorFilter *ColorFilter `json:"night_color_filter"`
-	DimColorFilter   *ColorFilter `json:"dim_color_filter"`
+	ColorFilter    *ColorFilter `json:"color_filter"`
+	DimColorFilter *ColorFilter `json:"dim_color_filter"`
 
 	// OTA
 	SwapColors       bool   `json:"swap_colors"`
@@ -799,12 +898,10 @@ type Device struct {
 	PendingUpdateURL string `json:"pending_update_url,omitempty"`
 
 	// Audio
-	AudioCapability *AudioCapability `gorm:"type:text"                   json:"audio_capability,omitempty"`
-	Volume          int              `gorm:"default:100"                 json:"volume"`
-	Muted           bool             `gorm:"default:false"               json:"muted"`
-	NightModeMute   bool             `gorm:"default:false"               json:"night_mode_mute"`
-	NightModeVolume *int             `json:"night_mode_volume,omitempty"`
-	DimModeMute     bool             `gorm:"default:false"               json:"dim_mode_mute"`
+	AudioCapability *AudioCapability `gorm:"type:text"                 json:"audio_capability,omitempty"`
+	Volume          int              `gorm:"default:100"               json:"volume"`
+	Muted           bool             `gorm:"default:false"             json:"muted"`
+	DimModeMute     bool             `gorm:"default:false"             json:"dim_mode_mute"`
 	DimModeVolume   *int             `json:"dim_mode_volume,omitempty"`
 
 	// HTTP device commands (delivered via /next response headers)
@@ -980,18 +1077,6 @@ func (d Device) GetLocation() *time.Location {
 	return time.Local
 }
 
-func (d Device) getNightScheduleBounds() (string, string) {
-	start := "22:00"
-	if d.NightStart != "" {
-		start = d.NightStart
-	}
-	end := "06:00"
-	if d.NightEnd != "" {
-		end = d.NightEnd
-	}
-	return start, end
-}
-
 func clockToMinutes(value string) (int, bool) {
 	hourPart, minutePart, found := strings.Cut(value, ":")
 	if !found || strings.Contains(minutePart, ":") {
@@ -1008,39 +1093,132 @@ func clockToMinutes(value string) (int, bool) {
 	return hours*60 + minutes, true
 }
 
-func (d Device) GetScheduledNightModeIsActiveAt(now time.Time) bool {
-	if !d.NightModeEnabled {
+// quietWindowActiveAt reports whether a single quiet window is active at now.
+// It honors the weekday bitmask, overnight wrap, wrapped-morning attribution
+// (the morning portion belongs to the day the window started), and the
+// end==start-never rule. now must already be in the device-local location.
+func quietWindowActiveAt(w QuietWindow, now time.Time) bool {
+	if !w.Enabled {
 		return false
 	}
-	return d.scheduleActiveAt(nightSchedule, now)
+	startMinutes := int(w.StartHour)*60 + int(w.StartMin)
+	endMinutes := int(w.EndHour)*60 + int(w.EndMin)
+	if startMinutes == endMinutes {
+		return false // never active
+	}
+
+	currentMinutes := now.Hour()*60 + now.Minute()
+	todayBit := uint8(1) << uint(now.Weekday())
+	// The morning wrap of a window is attributed to the previous day's bit.
+	yesterdayBit := uint8(1) << uint((int(now.Weekday())+6)%7)
+
+	if endMinutes > startMinutes {
+		// Same-day window [start, end).
+		return currentMinutes >= startMinutes && currentMinutes < endMinutes && w.Days&todayBit != 0
+	}
+
+	// Overnight window: evening portion [start, midnight) on the start day,
+	// morning portion [midnight, end) attributed back to the start day.
+	if currentMinutes >= startMinutes && w.Days&todayBit != 0 {
+		return true
+	}
+	if currentMinutes < endMinutes && w.Days&yesterdayBit != 0 {
+		return true
+	}
+	return false
 }
 
-func (d Device) GetNightModeNextChangeAt(now time.Time) *time.Time {
-	if !d.NightModeEnabled {
+// GetActiveQuietWindow returns the first enabled quiet window active at now
+// (schedule only, ignoring the manual override). now must already be in the
+// device-local location.
+func (d Device) GetActiveQuietWindow(now time.Time) *QuietWindow {
+	for i := range d.QuietHours.Windows {
+		if quietWindowActiveAt(d.QuietHours.Windows[i], now) {
+			return &d.QuietHours.Windows[i]
+		}
+	}
+	return nil
+}
+
+// HasEnabledQuietWindow reports whether any quiet window is enabled.
+func (d Device) HasEnabledQuietWindow() bool {
+	for _, w := range d.QuietHours.Windows {
+		if w.Enabled {
+			return true
+		}
+	}
+	return false
+}
+
+// GetQuietOverrideActiveAt reports whether a manual quiet override is in effect.
+func (d Device) GetQuietOverrideActiveAt(now time.Time) bool {
+	if d.QuietOverride == nil || d.QuietOverrideUntil == nil {
+		return false
+	}
+	return now.Before(d.QuietOverrideUntil.In(now.Location()))
+}
+
+// GetEffectiveQuietWindow returns the quiet window that should drive delivery at
+// now, applying the manual override: an override of false suppresses quiet hours
+// entirely (user forces the display back to normal), an override of true keeps
+// the scheduled window. now must already be in the device-local location.
+func (d Device) GetEffectiveQuietWindow(now time.Time) *QuietWindow {
+	if d.GetQuietOverrideActiveAt(now) && d.QuietOverride != nil && !*d.QuietOverride {
 		return nil
 	}
-	return d.scheduleNextChangeAt(nightSchedule, now)
+	return d.GetActiveQuietWindow(now)
 }
 
-func (d Device) GetNightModeOverrideActiveAt(now time.Time) bool {
-	if d.NightModeOverride == nil || d.NightModeOverrideUntil == nil {
-		return false
+// GetQuietNextChangeAt returns the next quiet-window boundary (a start or end
+// edge of any enabled window) strictly after now, used to bound a manual
+// override. now must already be in the device-local location.
+func (d Device) GetQuietNextChangeAt(now time.Time) *time.Time {
+	var next *time.Time
+	consider := func(candidate time.Time) {
+		if !candidate.After(now) {
+			return
+		}
+		if next == nil || candidate.Before(*next) {
+			c := candidate
+			next = &c
+		}
 	}
-	return now.Before(d.NightModeOverrideUntil.In(now.Location()))
+	for _, w := range d.QuietHours.Windows {
+		if !w.Enabled {
+			continue
+		}
+		startMinutes := int(w.StartHour)*60 + int(w.StartMin)
+		endMinutes := int(w.EndHour)*60 + int(w.EndMin)
+		// Start a day back: an overnight window that started yesterday ends today.
+		for dayOffset := -1; dayOffset <= 7; dayOffset++ {
+			day := now.AddDate(0, 0, dayOffset)
+			startDayBit := uint8(1) << uint(day.Weekday())
+			if w.Days&startDayBit == 0 {
+				continue
+			}
+			consider(time.Date(day.Year(), day.Month(), day.Day(), int(w.StartHour), int(w.StartMin), 0, 0, now.Location()))
+			endDay := day
+			if endMinutes <= startMinutes {
+				endDay = day.AddDate(0, 0, 1)
+			}
+			consider(time.Date(endDay.Year(), endDay.Month(), endDay.Day(), int(w.EndHour), int(w.EndMin), 0, 0, now.Location()))
+		}
+	}
+	return next
 }
 
 func (d Device) GetScheduledDimModeIsActiveAt(now time.Time) bool {
 	if !d.DimModeEnabled {
 		return false
 	}
-	return d.scheduleActiveAt(dimSchedule, now)
+	return d.scheduleActiveAt(now)
 }
 
 func (d Device) GetDimModeNextChangeAt(now time.Time) *time.Time {
 	if !d.DimModeEnabled {
 		return nil
 	}
-	return d.scheduleNextChangeAt(dimSchedule, now)
+	return d.scheduleNextChangeAt(now)
 }
 
 func (d Device) GetDimModeOverrideActiveAt(now time.Time) bool {
@@ -1050,32 +1228,30 @@ func (d Device) GetDimModeOverrideActiveAt(now time.Time) bool {
 	return now.Before(d.DimModeOverrideUntil.In(now.Location()))
 }
 
-// GetNightModeIsActiveAt checks if night mode is active at a specific time.
-func (d Device) GetNightModeIsActiveAt(at time.Time) bool {
-	if !d.NightModeEnabled {
-		return false
-	}
-
+// GetQuietIsActiveAt reports whether quiet hours are active at a specific
+// time, honoring the manual override.
+func (d Device) GetQuietIsActiveAt(at time.Time) bool {
 	at = at.In(d.GetLocation())
-	if d.GetNightModeOverrideActiveAt(at) {
-		return d.NightModeOverride != nil && *d.NightModeOverride
+	if d.GetQuietOverrideActiveAt(at) {
+		return d.QuietOverride != nil && *d.QuietOverride
 	}
-	return d.GetScheduledNightModeIsActiveAt(at)
+	return d.GetActiveQuietWindow(at) != nil
 }
 
-// GetNightModeIsActive checks if night mode is currently active for a device.
-func (d Device) GetNightModeIsActive() bool {
-	return d.GetNightModeIsActiveAt(time.Now())
+// GetQuietIsActive reports whether quiet hours are currently active.
+func (d Device) GetQuietIsActive() bool {
+	return d.GetQuietIsActiveAt(time.Now())
 }
 
-// GetDimModeIsActiveAt checks if dim mode is active at a specific time.
+// GetDimModeIsActiveAt checks if dim mode is active at a specific time. Quiet
+// hours take precedence.
 func (d Device) GetDimModeIsActiveAt(at time.Time) bool {
 	if !d.DimModeEnabled {
 		return false
 	}
 
 	at = at.In(d.GetLocation())
-	if d.GetNightModeIsActiveAt(at) {
+	if d.GetEffectiveQuietWindow(at) != nil {
 		return false
 	}
 	if d.GetDimModeOverrideActiveAt(at) {
@@ -1084,7 +1260,14 @@ func (d Device) GetDimModeIsActiveAt(at time.Time) bool {
 	return d.GetScheduledDimModeIsActiveAt(at)
 }
 
-// GetDimModeIsActive checks if dim mode is active (dimming without full night mode).
+// GetQuietOffIsActive reports whether the effective quiet window at now uses the
+// "off" mode (display fully off). now must be in the device-local location.
+func (d Device) GetQuietOffIsActive(now time.Time) bool {
+	w := d.GetEffectiveQuietWindow(now)
+	return w != nil && w.Mode == QuietModeOff
+}
+
+// GetDimModeIsActive checks if dim mode is active. Quiet hours takes precedence.
 func (d Device) GetDimModeIsActive() bool {
 	return d.GetDimModeIsActiveAt(time.Now())
 }
@@ -1097,12 +1280,23 @@ func (d *Device) GetEffectiveDwellTime(app *App) int {
 	return d.DefaultInterval
 }
 
-// GetEffectiveBrightness calculates the effective brightness of a device, accounting for night and dim modes.
+// GetEffectiveBrightness calculates the effective brightness of a device,
+// accounting for quiet hours (highest priority) and dim mode.
 func (d *Device) GetEffectiveBrightness() int {
+	now := time.Now().In(d.GetLocation())
+	if w := d.GetEffectiveQuietWindow(now); w != nil {
+		switch w.Mode {
+		case QuietModeOff:
+			return 0
+		case QuietModeDim:
+			return int(w.Brightness)
+		case QuietModeApp:
+			return int(d.Brightness)
+		}
+	}
+
 	brightness := int(d.Brightness)
-	if d.GetNightModeIsActive() {
-		brightness = int(d.NightBrightness)
-	} else if d.GetDimModeIsActive() && d.DimBrightness != nil {
+	if d.GetDimModeIsActiveAt(now) && d.DimBrightness != nil {
 		brightness = int(*d.DimBrightness)
 	}
 	return brightness
@@ -1246,15 +1440,16 @@ func (d Device) HasSpeaker() bool {
 }
 
 // IsMuted reports whether sound notifications are currently suppressed on the device
-// (either manually muted or muted during active night mode or dim mode).
+// (either manually muted or muted by the active quiet window or dim mode).
 func (d Device) IsMuted() bool {
 	if d.Muted {
 		return true
 	}
-	if d.NightModeMute && d.GetNightModeIsActive() {
+	now := time.Now().In(d.GetLocation())
+	if w := d.GetEffectiveQuietWindow(now); w != nil && w.Mute {
 		return true
 	}
-	if d.DimModeMute && d.GetDimModeIsActive() {
+	if d.DimModeMute && d.GetDimModeIsActiveAt(now) {
 		return true
 	}
 	return false
@@ -1276,21 +1471,14 @@ func (d Device) GetVolume() int {
 	return clampVolume(d.Volume)
 }
 
-// GetEffectiveVolume returns the device sound volume (0-100), taking active Night Mode or Dim Mode into account.
+// GetEffectiveVolume returns the device sound volume (0-100), taking the active quiet window or Dim Mode into account.
 func (d Device) GetEffectiveVolume() int {
-	if d.GetNightModeIsActive() && d.NightModeVolume != nil {
-		return clampVolume(*d.NightModeVolume)
+	now := time.Now().In(d.GetLocation())
+	if w := d.GetEffectiveQuietWindow(now); w != nil && w.Volume != nil {
+		return clampVolume(*w.Volume)
 	}
-	if d.GetDimModeIsActive() && d.DimModeVolume != nil {
+	if d.DimModeVolume != nil && d.GetDimModeIsActiveAt(now) {
 		return clampVolume(*d.DimModeVolume)
-	}
-	return d.GetVolume()
-}
-
-// GetNightModeVolume returns the configured Night Mode volume (0-100), or falls back to GetVolume() if unset.
-func (d Device) GetNightModeVolume() int {
-	if d.NightModeVolume != nil {
-		return clampVolume(*d.NightModeVolume)
 	}
 	return d.GetVolume()
 }

@@ -479,7 +479,7 @@ func (s *Server) routes() {
 	s.Router.HandleFunc("POST /devices/{id}/update_brightness", s.RequireLogin(s.RequireDevice(s.handleUpdateBrightness)))
 	s.Router.HandleFunc("POST /devices/{id}/update_volume", s.RequireLogin(s.RequireDevice(s.handleUpdateVolume)))
 	s.Router.HandleFunc("POST /devices/{id}/update_interval", s.RequireLogin(s.RequireDevice(s.handleUpdateInterval)))
-	s.Router.HandleFunc("POST /devices/{id}/set_night_mode_override", s.RequireLogin(s.RequireDevice(s.handleSetNightModeOverride)))
+	s.Router.HandleFunc("POST /devices/{id}/set_quiet_override", s.RequireLogin(s.RequireDevice(s.handleSetQuietOverride)))
 	s.Router.HandleFunc("POST /devices/{id}/set_dim_mode_override", s.RequireLogin(s.RequireDevice(s.handleSetDimModeOverride)))
 	s.Router.HandleFunc("POST /devices/{id}/set_mute", s.RequireLogin(s.RequireDevice(s.handleSetMute)))
 	s.Router.HandleFunc("POST /devices/{id}/test_sound", s.RequireLogin(s.RequireDevice(s.handleTestSoundDevice)))

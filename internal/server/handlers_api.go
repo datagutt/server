@@ -29,66 +29,49 @@ import (
 
 // DeviceUpdate represents the updatable fields for a device via API.
 type DeviceUpdate struct {
-	Brightness          *int    `json:"brightness"`
-	Volume              *int    `json:"volume"`
-	IntervalSec         *int    `json:"intervalSec"`
-	Muted               *bool   `json:"muted"`
-	NightModeEnabled    *bool   `json:"nightModeEnabled"`
-	NightModeActive     *bool   `json:"nightModeActive"`
-	NightModeApp        *string `json:"nightModeApp"`
-	NightModeBrightness *int    `json:"nightModeBrightness"`
-	NightModeMute       *bool   `json:"nightModeMute"`
-	NightModeVolume     *int    `json:"nightModeVolume"`
-	NightModeStartTime  *string `json:"nightModeStartTime"`
-	NightModeEndTime    *string `json:"nightModeEndTime"`
-	DimModeActive       *bool   `json:"dimModeActive"`
-	DimModeStartTime    *string `json:"dimModeStartTime"`
-	DimModeBrightness   *int    `json:"dimModeBrightness"`
-	DimModeMute         *bool   `json:"dimModeMute"`
-	DimModeVolume       *int    `json:"dimModeVolume"`
-	PinnedApp           *string `json:"pinnedApp"`
-	AutoDim             *bool   `json:"autoDim"` // Legacy
+	Brightness        *int                   `json:"brightness"`
+	Volume            *int                   `json:"volume"`
+	IntervalSec       *int                   `json:"intervalSec"`
+	Muted             *bool                  `json:"muted"`
+	QuietHours        *data.QuietHoursConfig `json:"quietHours"`
+	QuietActive       *bool                  `json:"quietActive"`
+	DimModeActive     *bool                  `json:"dimModeActive"`
+	DimModeStartTime  *string                `json:"dimModeStartTime"`
+	DimModeBrightness *int                   `json:"dimModeBrightness"`
+	DimModeMute       *bool                  `json:"dimModeMute"`
+	DimModeVolume     *int                   `json:"dimModeVolume"`
+	PinnedApp         *string                `json:"pinnedApp"`
 
-	// NightModeSchedule and DimModeSchedule replace a mode's sun-aware and
-	// weekend boundaries; unset boundaries use the start and end times.
-	NightModeSchedule *ModeSchedulePayload `json:"nightModeSchedule"`
-	DimModeSchedule   *ModeSchedulePayload `json:"dimModeSchedule"`
+	// DimModeSchedule replaces dim mode's sun-aware and weekend boundaries;
+	// unset boundaries use the start time and a 06:00 end.
+	DimModeSchedule *ModeSchedulePayload `json:"dimModeSchedule"`
 }
 
 // DevicePayload represents the full device data returned via API.
 type DevicePayload struct {
-	ID           string          `json:"id"`
-	Type         data.DeviceType `json:"type"`
-	DisplayName  string          `json:"displayName"`
-	Notes        string          `json:"notes"`
-	IntervalSec  int             `json:"intervalSec"`
-	Brightness   int             `json:"brightness"`
-	Volume       int             `json:"volume"`
-	Muted        bool            `json:"muted"`
-	IsMuted      bool            `json:"isMuted"`
-	NightMode    NightMode       `json:"nightMode"`
-	DimMode      DimMode         `json:"dimMode"`
-	PinnedApp    *string         `json:"pinnedApp"`
-	Interstitial Interstitial    `json:"interstitial"`
-	LastSeen     *string         `json:"lastSeen"`
-	Info         DeviceInfo      `json:"info"`
-	AutoDim      bool            `json:"autoDim"`
+	ID           string            `json:"id"`
+	Type         data.DeviceType   `json:"type"`
+	DisplayName  string            `json:"displayName"`
+	Notes        string            `json:"notes"`
+	IntervalSec  int               `json:"intervalSec"`
+	Brightness   int               `json:"brightness"`
+	Volume       int               `json:"volume"`
+	Muted        bool              `json:"muted"`
+	IsMuted      bool              `json:"isMuted"`
+	QuietHours   QuietHoursPayload `json:"quietHours"`
+	DimMode      DimMode           `json:"dimMode"`
+	PinnedApp    *string           `json:"pinnedApp"`
+	Interstitial Interstitial      `json:"interstitial"`
+	LastSeen     *string           `json:"lastSeen"`
+	Info         DeviceInfo        `json:"info"`
 }
 
-// NightMode represents night mode settings in the API payload.
-type NightMode struct {
-	Enabled       bool    `json:"enabled"`
-	Active        bool    `json:"active"`
-	App           string  `json:"app"`
-	StartTime     string  `json:"startTime"`
-	EndTime       string  `json:"endTime"`
-	Brightness    int     `json:"brightness"`
-	Mute          bool    `json:"mute"`
-	Volume        *int    `json:"volume,omitempty"`
-	OverrideUntil *string `json:"overrideUntil,omitempty"`
-
-	Schedule     ModeSchedulePayload `json:"schedule"`
-	NextChangeAt *string             `json:"nextChangeAt,omitempty"`
+// QuietHoursPayload represents quiet-hours settings in the API payload.
+type QuietHoursPayload struct {
+	Active        bool               `json:"active"`
+	Windows       []data.QuietWindow `json:"windows"`
+	OverrideUntil *string            `json:"overrideUntil,omitempty"`
+	NextChangeAt  *string            `json:"nextChangeAt,omitempty"`
 }
 
 // DimMode represents dim mode settings in the API payload.
@@ -105,9 +88,8 @@ type DimMode struct {
 	NextChangeAt *string             `json:"nextChangeAt,omitempty"`
 }
 
-// ScheduleTriggerPayload is one night or dim mode boundary: a fixed time,
-// sunrise or sunset with an offset in minutes and optional clamps, or (for a
-// dim end) night_end.
+// ScheduleTriggerPayload is one dim mode boundary: a fixed time, or sunrise
+// or sunset with an offset in minutes and optional clamps.
 type ScheduleTriggerPayload struct {
 	Kind      data.TriggerKind `json:"kind"`
 	Time      string           `json:"time,omitempty"`
@@ -116,7 +98,7 @@ type ScheduleTriggerPayload struct {
 	NotAfter  string           `json:"notAfter,omitempty"`
 }
 
-// ModeSchedulePayload holds a mode's sun-aware and weekend boundaries.
+// ModeSchedulePayload holds dim mode's sun-aware and weekend boundaries.
 type ModeSchedulePayload struct {
 	Start      *ScheduleTriggerPayload `json:"start,omitempty"`
 	End        *ScheduleTriggerPayload `json:"end,omitempty"`
@@ -223,10 +205,10 @@ func (s *Server) toDevicePayload(d *data.Device) DevicePayload {
 		dimBrightnessPtr = &val
 	}
 
-	var nightModeOverrideUntil *string
-	if d.GetNightModeOverrideActiveAt(now) && d.NightModeOverrideUntil != nil {
-		formatted := d.NightModeOverrideUntil.In(now.Location()).Format(time.RFC3339)
-		nightModeOverrideUntil = &formatted
+	var quietOverrideUntil *string
+	if d.GetQuietOverrideActiveAt(now) && d.QuietOverrideUntil != nil {
+		formatted := d.QuietOverrideUntil.In(now.Location()).Format(time.RFC3339)
+		quietOverrideUntil = &formatted
 	}
 	var dimModeOverrideUntil *string
 	if d.GetDimModeOverrideActiveAt(now) && d.DimModeOverrideUntil != nil {
@@ -244,18 +226,11 @@ func (s *Server) toDevicePayload(d *data.Device) DevicePayload {
 		Volume:      d.GetVolume(),
 		Muted:       d.Muted,
 		IsMuted:     d.IsMuted(),
-		NightMode: NightMode{
-			Enabled:       d.NightModeEnabled,
-			Active:        d.GetNightModeIsActive(),
-			App:           d.NightModeApp,
-			StartTime:     d.NightStart,
-			EndTime:       d.NightEnd,
-			Brightness:    int(d.NightBrightness),
-			Mute:          d.NightModeMute,
-			Volume:        d.NightModeVolume,
-			OverrideUntil: nightModeOverrideUntil,
-			Schedule:      schedulePayload(d.NightSchedule),
-			NextChangeAt:  formatNextChange(d.GetNightModeNextChangeAt(now)),
+		QuietHours: QuietHoursPayload{
+			Active:        d.GetQuietIsActive(),
+			Windows:       d.QuietHours.Windows,
+			OverrideUntil: quietOverrideUntil,
+			NextChangeAt:  formatNextChange(d.GetQuietNextChangeAt(now)),
 		},
 		DimMode: DimMode{
 			Enabled:       d.DimModeEnabled,
@@ -275,7 +250,6 @@ func (s *Server) toDevicePayload(d *data.Device) DevicePayload {
 		},
 		LastSeen: lastSeen,
 		Info:     info,
-		AutoDim:  d.NightModeEnabled,
 	}
 }
 
@@ -821,7 +795,7 @@ func (s *Server) saveInstallationRender(device *data.Device, app *data.App, imgB
 // recordInstallationRender records a push's render as a successful scheduled render would,
 // so rotation shows it instead of skipping an installation whose last render was empty or
 // rendering an overdue one again right away, and pins an AutoPin installation as one does.
-// A zero LastRender asks for a new render (e.g. after a night or dim mode change, possibly
+// A zero LastRender asks for a new render (e.g. after a quiet hours or dim mode change, possibly
 // during the push's render), so it is kept and the next turn renders the installation.
 func (s *Server) recordInstallationRender(ctx context.Context, device *data.Device, user *data.User, app *data.App, renderedAt time.Time) {
 	success := data.App{LastSuccessfulRender: &renderedAt, EmptyLastRender: false}
@@ -989,7 +963,7 @@ func (s *Server) ensurePushedApp(ctx context.Context, deviceID, installID string
 	return gorm.G[data.App](s.DB).Create(ctx, &newApp)
 }
 
-// handlePatchDevice updates device settings (brightness, volume, night/dim mode, pinned app) via the API.
+// handlePatchDevice updates device settings (brightness, volume, quiet hours, dim mode, pinned app) via the API.
 func (s *Server) handlePatchDevice(w http.ResponseWriter, r *http.Request) {
 	// Auth handled by middleware, get device
 	device := GetDevice(r)
@@ -1018,43 +992,19 @@ func (s *Server) handlePatchDevice(w http.ResponseWriter, r *http.Request) {
 	if update.Muted != nil {
 		device.Muted = *update.Muted
 	}
-	nightModeWasEnabled := device.NightModeEnabled
 	modeSnapshotBefore := snapshotDeviceMode(device)
-	nightStartWas := device.NightStart
-	nightEndWas := device.NightEnd
+	quietWas, _ := json.Marshal(device.QuietHours)
 	dimModeWasEnabled := device.DimModeEnabled
 	var dimTimeWas string
 	if device.DimTime != nil {
 		dimTimeWas = *device.DimTime
 	}
-	if update.NightModeEnabled != nil {
-		device.NightModeEnabled = *update.NightModeEnabled
-	}
-	if update.NightModeMute != nil {
-		device.NightModeMute = *update.NightModeMute
-	}
-	if update.AutoDim != nil {
-		device.NightModeEnabled = *update.AutoDim
-	}
-	if update.NightModeApp != nil {
-		if *update.NightModeApp != "" {
-			if device.GetApp(*update.NightModeApp) == nil {
-				http.Error(w, "Night mode app not found", http.StatusBadRequest)
-				return
-			}
-		}
-		device.NightModeApp = *update.NightModeApp
-	}
-	if update.NightModeBrightness != nil {
-		device.NightBrightness = data.Brightness(*update.NightModeBrightness)
-	}
-	if update.NightModeVolume != nil {
-		if *update.NightModeVolume >= 0 && *update.NightModeVolume <= 100 {
-			device.NightModeVolume = update.NightModeVolume
-		} else {
-			http.Error(w, "Night mode volume must be between 0 and 100", http.StatusBadRequest)
+	if update.QuietHours != nil {
+		if err := s.validateQuietHoursUpdate(device, *update.QuietHours); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
+		device.QuietHours = *update.QuietHours
 	}
 	if update.PinnedApp != nil {
 		if *update.PinnedApp != "" {
@@ -1070,23 +1020,12 @@ func (s *Server) handlePatchDevice(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// A start or end time replaces a sunrise or sunset boundary, so it takes
-	// effect; a schedule in the same request is applied after it.
-	nightScheduleWas, dimScheduleWas := device.NightSchedule, device.DimSchedule
-	if update.NightModeStartTime != nil {
-		device.NightStart = *update.NightModeStartTime
-		device.NightSchedule.Start = nil
-	}
-	if update.NightModeEndTime != nil {
-		device.NightEnd = *update.NightModeEndTime
-		device.NightSchedule.End = nil
-	}
+	// A start time replaces a sunrise or sunset boundary, so it takes effect;
+	// a schedule in the same request is applied after it.
+	dimScheduleWas := device.DimSchedule
 	if update.DimModeStartTime != nil {
 		device.DimTime = update.DimModeStartTime
 		device.DimSchedule.Start = nil
-	}
-	if update.NightModeSchedule != nil {
-		device.NightSchedule = update.NightModeSchedule.toData()
 	}
 	if update.DimModeSchedule != nil {
 		device.DimSchedule = update.DimModeSchedule.toData()
@@ -1095,7 +1034,7 @@ func (s *Server) handlePatchDevice(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	if (device.NightSchedule.UsesSun() || device.DimSchedule.UsesSun()) && !device.HasCoordinates() {
+	if device.DimSchedule.UsesSun() && !device.HasCoordinates() {
 		http.Error(w, "Set the device location to use sunrise and sunset", http.StatusBadRequest)
 		return
 	}
@@ -1115,12 +1054,12 @@ func (s *Server) handlePatchDevice(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if !device.NightModeEnabled || nightModeWasEnabled != device.NightModeEnabled || nightStartWas != device.NightStart || nightEndWas != device.NightEnd ||
-		!reflect.DeepEqual(nightScheduleWas, device.NightSchedule) {
-		clearNightModeOverride(device)
+	quietNow, _ := json.Marshal(device.QuietHours)
+	if !device.HasEnabledQuietWindow() || string(quietWas) != string(quietNow) {
+		clearQuietOverride(device)
 	}
-	if update.NightModeActive != nil {
-		if _, err := setNightModeOverride(device, *update.NightModeActive); err != nil {
+	if update.QuietActive != nil {
+		if _, err := setQuietOverride(device, *update.QuietActive); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
@@ -1157,6 +1096,24 @@ func (s *Server) handlePatchDevice(w http.ResponseWriter, r *http.Request) {
 	if err := json.NewEncoder(w).Encode(s.toDevicePayload(device)); err != nil {
 		slog.Error("Failed to encode device", "error", err)
 	}
+}
+
+// validateQuietHoursUpdate checks quiet hours sent through the API: the window
+// shape, that color filters are ones the renderer knows, and that app windows
+// name an installation on this device.
+func (s *Server) validateQuietHoursUpdate(device *data.Device, cfg data.QuietHoursConfig) error {
+	if err := cfg.Validate(); err != nil {
+		return fmt.Errorf("invalid quiet hours: %w", err)
+	}
+	for i, w := range cfg.Windows {
+		if w.ColorFilter != nil && *w.ColorFilter != data.ColorFilterNone && !s.isValidColorFilter(string(*w.ColorFilter)) {
+			return fmt.Errorf("invalid quiet hours: window %d: unknown color filter %q", i+1, *w.ColorFilter)
+		}
+		if w.Mode == data.QuietModeApp && w.AppIname != "" && device.GetApp(w.AppIname) == nil {
+			return fmt.Errorf("invalid quiet hours: window %d: app not found", i+1)
+		}
+	}
+	return nil
 }
 
 // InstallationUpdate represents the updatable fields for an app installation via API.

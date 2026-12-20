@@ -8,10 +8,10 @@ import (
 	"tronbyt-server/internal/data"
 )
 
-// scheduleTriggerFromForm reads one night or dim mode boundary from the
-// device settings form: <prefix>_kind selects a fixed time (read from
-// timeField), sunrise or sunset (with <prefix>_offset in minutes and the
-// optional <prefix>_not_before and <prefix>_not_after clamps), or night_end.
+// scheduleTriggerFromForm reads one dim mode boundary from the device
+// settings form: <prefix>_kind selects a fixed time (read from timeField), or
+// sunrise or sunset (with <prefix>_offset in minutes and the optional
+// <prefix>_not_before and <prefix>_not_after clamps).
 // It returns nil when the kind or the fixed time is empty, which means "not
 // set" (the legacy field or the default applies), so forms that predate it
 // keep working and a time can still be cleared.
@@ -20,8 +20,6 @@ func scheduleTriggerFromForm(r *http.Request, prefix, timeField string) (*data.S
 	switch kind {
 	case "":
 		return nil, nil
-	case data.TriggerNightEnd:
-		return &data.ScheduleTrigger{Kind: kind}, nil
 	case data.TriggerTime:
 		raw := r.FormValue(timeField)
 		if raw == "" {
@@ -67,10 +65,10 @@ func sunTriggerOnly(trigger *data.ScheduleTrigger) *data.ScheduleTrigger {
 	return trigger
 }
 
-// modeScheduleFromForm reads a night or dim schedule's start, end and weekend
-// end from the device settings form. Fixed start and end times stay in the
-// legacy fields, which the caller parses.
-func modeScheduleFromForm(r *http.Request, prefix, startTimeField, endTimeField string, endHasLegacyField bool) (data.ModeSchedule, error) {
+// modeScheduleFromForm reads the dim schedule's start, end and weekend end
+// from the device settings form. A fixed start time stays in the legacy
+// DimTime field, which the caller parses.
+func modeScheduleFromForm(r *http.Request, prefix, startTimeField, endTimeField string) (data.ModeSchedule, error) {
 	var schedule data.ModeSchedule
 	start, err := scheduleTriggerFromForm(r, prefix+"_start", startTimeField)
 	if err != nil {
@@ -86,9 +84,6 @@ func modeScheduleFromForm(r *http.Request, prefix, startTimeField, endTimeField 
 	}
 	schedule.Start = sunTriggerOnly(start)
 	schedule.End = end
-	if endHasLegacyField {
-		schedule.End = sunTriggerOnly(end)
-	}
 	schedule.WeekendEnd = weekendEnd
 	return schedule, nil
 }

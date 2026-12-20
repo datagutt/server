@@ -741,16 +741,16 @@ func TestDeviceIsMuted(t *testing.T) {
 	dev.Muted = true
 	assert.True(t, dev.IsMuted())
 
-	// Unmuted manual, test NightModeMute
+	// Unmuted manual, test a muting quiet window
 	dev.Muted = false
-	dev.NightModeMute = true
-	dev.NightModeEnabled = false
+	window := activeQuietWindow(data.QuietModeDim)
+	window.Mute = true
+	window.Enabled = false
+	dev.QuietHours = data.QuietHoursConfig{Windows: []data.QuietWindow{window}}
 	assert.False(t, dev.IsMuted())
 
-	// Night mode enabled and active (00:00 to 23:59 covers all day)
-	dev.NightModeEnabled = true
-	dev.NightStart = "00:00"
-	dev.NightEnd = "23:59"
+	// The window enabled and active
+	dev.QuietHours.Windows[0].Enabled = true
 	assert.True(t, dev.IsMuted())
 }
 
@@ -796,43 +796,34 @@ func TestDeviceVolume(t *testing.T) {
 	assert.Equal(t, 100, devHigh.GetVolume())
 }
 
-// TestDeviceEffectiveVolume_NightAndDimModes verifies the expected behavior under test.
-func TestDeviceEffectiveVolume_NightAndDimModes(t *testing.T) {
+// TestDeviceEffectiveVolume_QuietAndDimModes verifies the expected behavior under test.
+func TestDeviceEffectiveVolume_QuietAndDimModes(t *testing.T) {
 	trueVal := true
 	future := time.Now().Add(1 * time.Hour)
-	nmVol := 35
+	quietVol := 35
 	dmVol := 55
+	activeQuiet := func(volume *int, mute bool) data.QuietHoursConfig {
+		w := activeQuietWindow(data.QuietModeDim)
+		w.Volume, w.Mute = volume, mute
+		return data.QuietHoursConfig{Windows: []data.QuietWindow{w}}
+	}
 
-	// Case 1: Normal mode (neither night nor dim mode active)
+	// Case 1: Normal mode (neither quiet hours nor dim mode active)
 	devNormal := &data.Device{Volume: 80}
 	assert.Equal(t, 80, devNormal.GetEffectiveVolume())
-	assert.Equal(t, 80, devNormal.GetNightModeVolume())
 	assert.Equal(t, 80, devNormal.GetDimModeVolume())
 	assert.False(t, devNormal.IsMuted())
 
-	// Case 2: Night mode active with custom volume
-	devNightVol := &data.Device{
-		Volume:                 80,
-		NightModeEnabled:       true,
-		NightModeOverride:      &trueVal,
-		NightModeOverrideUntil: &future,
-		NightModeVolume:        &nmVol,
-	}
-	assert.True(t, devNightVol.GetNightModeIsActive())
-	assert.Equal(t, 35, devNightVol.GetEffectiveVolume())
-	assert.Equal(t, 35, devNightVol.GetNightModeVolume())
-	assert.False(t, devNightVol.IsMuted())
+	// Case 2: Quiet window active with custom volume
+	devQuietVol := &data.Device{Volume: 80, QuietHours: activeQuiet(&quietVol, false)}
+	assert.True(t, devQuietVol.GetQuietIsActive())
+	assert.Equal(t, 35, devQuietVol.GetEffectiveVolume())
+	assert.False(t, devQuietVol.IsMuted())
 
-	// Case 3: Night mode active with NightModeMute
-	devNightMute := &data.Device{
-		Volume:                 80,
-		NightModeEnabled:       true,
-		NightModeOverride:      &trueVal,
-		NightModeOverrideUntil: &future,
-		NightModeMute:          true,
-	}
-	assert.True(t, devNightMute.GetNightModeIsActive())
-	assert.True(t, devNightMute.IsMuted())
+	// Case 3: Quiet window active and muting
+	devQuietMute := &data.Device{Volume: 80, QuietHours: activeQuiet(nil, true)}
+	assert.True(t, devQuietMute.GetQuietIsActive())
+	assert.True(t, devQuietMute.IsMuted())
 
 	// Case 4: Dim mode active with custom volume
 	devDimVol := &data.Device{
@@ -860,15 +851,11 @@ func TestDeviceEffectiveVolume_NightAndDimModes(t *testing.T) {
 
 	// Case 6: Fallback when mode volumes are nil
 	devNilModes := &data.Device{
-		Volume:                 70,
-		NightModeEnabled:       true,
-		NightModeOverride:      &trueVal,
-		NightModeOverrideUntil: &future,
-		NightModeVolume:        nil,
-		DimModeVolume:          nil,
+		Volume:        70,
+		QuietHours:    activeQuiet(nil, false),
+		DimModeVolume: nil,
 	}
 	assert.Equal(t, 70, devNilModes.GetEffectiveVolume())
-	assert.Equal(t, 70, devNilModes.GetNightModeVolume())
 	assert.Equal(t, 70, devNilModes.GetDimModeVolume())
 }
 

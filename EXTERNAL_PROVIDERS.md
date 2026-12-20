@@ -17,7 +17,7 @@ The **External App Provider Subsystem** introduces a pluggable, decoupled abstra
 2. **Translate** proprietary foreign configuration schemas into standard Pixlet JSON configuration schemas rendered identically in the Tronbyt UI.
 3. **Capture** high-speed live frame streams (via WebSockets or REST framebuffers).
 4. **Encode & Chunk** the captured frames into memory-budgeted animated WebPs compatible with Tidbyt Gen 1, ESP32-S3, Matrix Wide, and Raspberry Pi devices using the [Multi-Chunk Architecture](file:///home/brombomb/dev/tronbyt-server/MULTI_CHUNK.md).
-5. **Seamlessly Manage** external apps in the unified Tronbyt UI, device schedules, night modes, and rotation cycles without requiring devices to know where the pixels originated.
+5. **Seamlessly Manage** external apps in the unified Tronbyt UI, device schedules, quiet hours, and rotation cycles without requiring devices to know where the pixels originated.
 
 ---
 

@@ -791,7 +791,7 @@ func TestHandlePushAppRegularInstallationRefreshState(t *testing.T) {
 }
 
 // TestProcessInstallationPushRecordsRenderStart verifies that a push records its render at
-// the time rendering started, which selected its filters, so a night or dim mode change
+// the time rendering started, which selected its filters, so a quiet hours or dim mode change
 // during the render still triggers a new render.
 func TestProcessInstallationPushRecordsRenderStart(t *testing.T) {
 	s := newTestServerAPI(t)
@@ -841,7 +841,7 @@ func TestProcessInstallationPushUsesDisplayTime(t *testing.T) {
 }
 
 // TestProcessInstallationPushKeepsRenderReset verifies that a push doesn't record its render
-// time over a reset LastRender, such as a night or dim mode change makes during the push's
+// time over a reset LastRender, such as a quiet hours or dim mode change makes during the push's
 // render, so the installation is rendered again with the new filters, but still records that
 // it rendered successfully.
 func TestProcessInstallationPushKeepsRenderReset(t *testing.T) {
@@ -1128,20 +1128,24 @@ func TestHandlePatchDevice(t *testing.T) {
 	s.ServeHTTP(rr, req)
 }
 
-func TestHandlePatchDeviceNightModeActive(t *testing.T) {
+func TestHandlePatchDeviceQuietActive(t *testing.T) {
 	s := newTestServerAPI(t)
 	apiKey := "test_api_key"
 	deviceID := "testdevice"
 
 	device, err := gorm.G[data.Device](s.DB).Where("id = ?", deviceID).First(context.Background())
 	require.NoError(t, err)
-	device.NightModeEnabled = true
-	device.NightStart = "22:00"
-	device.NightEnd = "06:00"
+	device.QuietHours = data.QuietHoursConfig{Windows: []data.QuietWindow{{
+		Enabled:   true,
+		StartHour: 22,
+		EndHour:   6,
+		Days:      0x7F,
+		Mode:      data.QuietModeDim,
+	}}}
 	require.NoError(t, s.DB.Save(device).Error)
 
 	active := true
-	update := DeviceUpdate{NightModeActive: &active}
+	update := DeviceUpdate{QuietActive: &active}
 	body, _ := json.Marshal(update)
 	req := newAPIRequest("PATCH", fmt.Sprintf("/v0/devices/%s", deviceID), apiKey, body)
 	rr := httptest.NewRecorder()
@@ -1151,14 +1155,14 @@ func TestHandlePatchDeviceNightModeActive(t *testing.T) {
 
 	var payload DevicePayload
 	require.NoError(t, json.NewDecoder(rr.Body).Decode(&payload))
-	assert.True(t, payload.NightMode.Active)
-	require.NotNil(t, payload.NightMode.OverrideUntil)
+	assert.True(t, payload.QuietHours.Active)
+	require.NotNil(t, payload.QuietHours.OverrideUntil)
 
 	updatedDevice, err := gorm.G[data.Device](s.DB).Where("id = ?", deviceID).First(context.Background())
 	require.NoError(t, err)
-	require.NotNil(t, updatedDevice.NightModeOverride)
-	require.NotNil(t, updatedDevice.NightModeOverrideUntil)
-	assert.True(t, *updatedDevice.NightModeOverride)
+	require.NotNil(t, updatedDevice.QuietOverride)
+	require.NotNil(t, updatedDevice.QuietOverrideUntil)
+	assert.True(t, *updatedDevice.QuietOverride)
 }
 
 func TestHandlePatchDeviceDimModeActive(t *testing.T) {
@@ -1201,10 +1205,12 @@ func TestPatchDevice_Mute(t *testing.T) {
 	deviceID := "testdevice"
 
 	muted := true
-	nightModeMute := true
+	quiet := data.QuietHoursConfig{Windows: []data.QuietWindow{
+		{Enabled: true, StartHour: 22, EndHour: 6, Days: 0x7F, Mode: data.QuietModeOff, Mute: true},
+	}}
 	update := DeviceUpdate{
-		Muted:         &muted,
-		NightModeMute: &nightModeMute,
+		Muted:      &muted,
+		QuietHours: &quiet,
 	}
 	body, _ := json.Marshal(update)
 	req := newAPIRequest("PATCH", fmt.Sprintf("/v0/devices/%s", deviceID), apiKey, body)
@@ -1217,12 +1223,14 @@ func TestPatchDevice_Mute(t *testing.T) {
 	require.NoError(t, json.NewDecoder(rr.Body).Decode(&payload))
 	assert.True(t, payload.Muted)
 	assert.True(t, payload.IsMuted)
-	assert.True(t, payload.NightMode.Mute)
+	require.Len(t, payload.QuietHours.Windows, 1)
+	assert.True(t, payload.QuietHours.Windows[0].Mute)
 
 	updatedDevice, err := gorm.G[data.Device](s.DB).Where("id = ?", deviceID).First(context.Background())
 	require.NoError(t, err)
 	assert.True(t, updatedDevice.Muted)
-	assert.True(t, updatedDevice.NightModeMute)
+	require.Len(t, updatedDevice.QuietHours.Windows, 1)
+	assert.True(t, updatedDevice.QuietHours.Windows[0].Mute)
 }
 
 // TestPatchDevice_VolumeAndModes verifies the expected behavior under test.
@@ -1232,15 +1240,20 @@ func TestPatchDevice_VolumeAndModes(t *testing.T) {
 	deviceID := "testdevice"
 
 	vol := 75
-	nmVol := 40
+	quietVol := 40
 	dmMute := true
 	dmVol := 25
+	quietWithVolume := func(volume int) *data.QuietHoursConfig {
+		return &data.QuietHoursConfig{Windows: []data.QuietWindow{
+			{Enabled: true, StartHour: 22, EndHour: 6, Days: 0x7F, Mode: data.QuietModeDim, Volume: &volume},
+		}}
+	}
 
 	update := DeviceUpdate{
-		Volume:          &vol,
-		NightModeVolume: &nmVol,
-		DimModeMute:     &dmMute,
-		DimModeVolume:   &dmVol,
+		Volume:        &vol,
+		QuietHours:    quietWithVolume(quietVol),
+		DimModeMute:   &dmMute,
+		DimModeVolume: &dmVol,
 	}
 	body, _ := json.Marshal(update)
 	req := newAPIRequest("PATCH", fmt.Sprintf("/v0/devices/%s", deviceID), apiKey, body)
@@ -1252,8 +1265,9 @@ func TestPatchDevice_VolumeAndModes(t *testing.T) {
 	var payload DevicePayload
 	require.NoError(t, json.NewDecoder(rr.Body).Decode(&payload))
 	assert.Equal(t, 75, payload.Volume)
-	require.NotNil(t, payload.NightMode.Volume)
-	assert.Equal(t, 40, *payload.NightMode.Volume)
+	require.Len(t, payload.QuietHours.Windows, 1)
+	require.NotNil(t, payload.QuietHours.Windows[0].Volume)
+	assert.Equal(t, 40, *payload.QuietHours.Windows[0].Volume)
 	assert.True(t, payload.DimMode.Mute)
 	require.NotNil(t, payload.DimMode.Volume)
 	assert.Equal(t, 25, *payload.DimMode.Volume)
@@ -1261,15 +1275,15 @@ func TestPatchDevice_VolumeAndModes(t *testing.T) {
 	updatedDevice, err := gorm.G[data.Device](s.DB).Where("id = ?", deviceID).First(context.Background())
 	require.NoError(t, err)
 	assert.Equal(t, 75, updatedDevice.Volume)
-	require.NotNil(t, updatedDevice.NightModeVolume)
-	assert.Equal(t, 40, *updatedDevice.NightModeVolume)
+	require.Len(t, updatedDevice.QuietHours.Windows, 1)
+	require.NotNil(t, updatedDevice.QuietHours.Windows[0].Volume)
+	assert.Equal(t, 40, *updatedDevice.QuietHours.Windows[0].Volume)
 	assert.True(t, updatedDevice.DimModeMute)
 	require.NotNil(t, updatedDevice.DimModeVolume)
 	assert.Equal(t, 25, *updatedDevice.DimModeVolume)
 
-	// Test validation bounds: NightModeVolume < 0 or > 100
-	invalidLow := -5
-	body, _ = json.Marshal(DeviceUpdate{NightModeVolume: &invalidLow})
+	// Test validation bounds: a quiet window volume < 0 or a dim volume > 100
+	body, _ = json.Marshal(DeviceUpdate{QuietHours: quietWithVolume(-5)})
 	req = newAPIRequest("PATCH", fmt.Sprintf("/v0/devices/%s", deviceID), apiKey, body)
 	rr = httptest.NewRecorder()
 	s.ServeHTTP(rr, req)
@@ -2181,6 +2195,44 @@ func TestHandlePatchDeviceSchedule(t *testing.T) {
 	assert.Nil(t, device.DimSchedule.Start)
 	assert.Equal(t, "19:00", *device.DimTime)
 
-	invalid := &ModeSchedulePayload{End: &ScheduleTriggerPayload{Kind: data.TriggerNightEnd}}
-	assert.Equal(t, http.StatusBadRequest, patch(DeviceUpdate{NightModeSchedule: invalid}).Code)
+	// Dim mode no longer ends with night mode.
+	invalid := &ModeSchedulePayload{End: &ScheduleTriggerPayload{Kind: "night_end"}}
+	assert.Equal(t, http.StatusBadRequest, patch(DeviceUpdate{DimModeSchedule: invalid}).Code)
+}
+
+func TestHandlePatchDeviceQuietHoursValidation(t *testing.T) {
+	s := newTestServerAPI(t)
+	apiKey, deviceID := "test_api_key", "testdevice"
+	patch := func(w data.QuietWindow) int {
+		body, _ := json.Marshal(DeviceUpdate{QuietHours: &data.QuietHoursConfig{Windows: []data.QuietWindow{w}}})
+		rr := httptest.NewRecorder()
+		s.ServeHTTP(rr, newAPIRequest("PATCH", fmt.Sprintf("/v0/devices/%s", deviceID), apiKey, body))
+		return rr.Code
+	}
+	valid := data.QuietWindow{Enabled: true, StartHour: 22, EndHour: 6, Days: 0x7F, Mode: data.QuietModeOff}
+	assert.Equal(t, http.StatusOK, patch(valid))
+
+	badHour := valid
+	badHour.EndHour = 24
+	assert.Equal(t, http.StatusBadRequest, patch(badHour))
+
+	badMode := valid
+	badMode.Mode = "sleep"
+	assert.Equal(t, http.StatusBadRequest, patch(badMode))
+
+	badFilter := valid
+	badFilter.ColorFilter = new(data.ColorFilter("sepia-ish"))
+	assert.Equal(t, http.StatusBadRequest, patch(badFilter))
+
+	missingApp := valid
+	missingApp.Mode, missingApp.AppIname = data.QuietModeApp, "not-installed"
+	assert.Equal(t, http.StatusBadRequest, patch(missingApp))
+
+	// A window stored before validation existed doesn't block other changes.
+	require.NoError(t, s.DB.Model(&data.Device{ID: deviceID}).Update("quiet_hours", data.QuietHoursConfig{Windows: []data.QuietWindow{badMode}}).Error)
+	brightness := 40
+	body, _ := json.Marshal(DeviceUpdate{Brightness: &brightness})
+	rr := httptest.NewRecorder()
+	s.ServeHTTP(rr, newAPIRequest("PATCH", fmt.Sprintf("/v0/devices/%s", deviceID), apiKey, body))
+	assert.Equal(t, http.StatusOK, rr.Code)
 }
